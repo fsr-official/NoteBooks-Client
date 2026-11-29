@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Volunteers — NoteBooks</title>
+  <link rel="stylesheet" href="/css/theme.css" />
+  <link rel="stylesheet" href="/public/css/streams.css" />
+  <script type="module" src="/public/client/observability.js"></script>
+</head>
+<body>
+  <div id="streamLanding"></div>
+  <script src="/public/client/streams.js" defer></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function(){
+      if (window.initStreamShell) {
+        window.initStreamShell('volunteers');
+      }
+    });
+  </script>
+</body>
+</html>

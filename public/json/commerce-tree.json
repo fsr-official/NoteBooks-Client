@@ -1,0 +1,41 @@
+{
+  "stream": "commerce",
+  "root": {
+    "type": "folder",
+    "name": "NoteBooks-Commerce",
+    "path": "NoteBooks-Commerce",
+    "stream": "commerce",
+    "children": [
+      {
+        "type": "folder",
+        "name": "NCERT-Commerce",
+        "path": "NCERT-Commerce",
+        "repo": "fsr-commerce/NCERT-Commerce",
+        "branch": "main",
+        "stream": "commerce",
+        "children": []
+      }
+    ]
+  },
+  "repos": [
+    {
+      "stream": "commerce",
+      "repo": "fsr-commerce/NCERT-Commerce",
+      "branch": "main",
+      "root": "",
+      "name": "NCERT-COMMERCE",
+      "manifestUrl": "https://raw.githubusercontent.com/fsr-commerce/NCERT-Commerce/main/files.json",
+      "source": "raw",
+      "files": [],
+      "tree": {
+        "type": "folder",
+        "name": "NCERT-Commerce",
+        "path": "NCERT-Commerce",
+        "repo": "fsr-commerce/NCERT-Commerce",
+        "branch": "main",
+        "stream": "commerce",
+        "children": []
+      }
+    }
+  ]
+}
