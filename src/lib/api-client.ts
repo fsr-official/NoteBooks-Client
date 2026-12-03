@@ -8,8 +8,55 @@ import {
 } from "@/lib/chapter-bundle/schema";
 import type { NoteFigure, NoteSearchBlock, NoteSection } from "@/lib/markdown/renderer";
 
-export const NOTEBOOKS_API_BASE_URL = "https://backend.example.invalid/api/v1/";
+export const DEFAULT_NOTEBOOKS_API_BASE_URL = "https://backend.example.invalid/api/v1/";
 export const NOTEBOOKS_PUBLIC_CLIENT_ID = "site-public";
+
+const INVALID_API_BASE_URL =
+  "NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL must be an absolute HTTPS URL, a loopback HTTP URL, or an app://notebooks URL without credentials, query, or fragment.";
+
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/\.$/, "");
+  if (
+    normalized === "localhost"
+    || normalized.endsWith(".localhost")
+    || normalized === "[::1]"
+  ) {
+    return true;
+  }
+  const octets = normalized.split(".");
+  return octets.length === 4
+    && octets[0] === "127"
+    && octets.slice(1).every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255);
+}
+
+export function resolveNotebooksApiBaseUrl(value: string | undefined): string {
+  if (!value?.trim()) return DEFAULT_NOTEBOOKS_API_BASE_URL;
+  if (value !== value.trim() || value.includes("?") || value.includes("#")) {
+    throw new Error(INVALID_API_BASE_URL);
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(INVALID_API_BASE_URL);
+  }
+
+  const hasCredentials = Boolean(url.username || url.password)
+    || /^[a-z][a-z\d+.-]*:\/\/[^/?#]*@/i.test(value);
+  const supportedOrigin = url.protocol === "https:"
+    || (url.protocol === "http:" && isLoopbackHostname(url.hostname))
+    || (url.protocol === "app:" && url.hostname === "notebooks" && !url.port);
+  if (!supportedOrigin || !url.hostname || hasCredentials || url.search || url.hash) {
+    throw new Error(INVALID_API_BASE_URL);
+  }
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  return url.toString();
+}
+
+export const NOTEBOOKS_API_BASE_URL = resolveNotebooksApiBaseUrl(
+  process.env.NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL,
+);
 
 export interface PublicIndex<T> {
   schemaVersion: 1;
