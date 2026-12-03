@@ -8,8 +8,38 @@ import {
 } from "@/lib/chapter-bundle/schema";
 import type { NoteFigure, NoteSearchBlock, NoteSection } from "@/lib/markdown/renderer";
 
-export const NOTEBOOKS_API_BASE_URL = "https://backend.example.invalid/api/v1/";
+export const DEFAULT_NOTEBOOKS_API_BASE_URL = "https://backend.example.invalid/api/v1/";
 export const NOTEBOOKS_PUBLIC_CLIENT_ID = "site-public";
+
+export function resolveNotebooksApiBaseUrl(value: string | undefined): string {
+  if (!value?.trim()) return DEFAULT_NOTEBOOKS_API_BASE_URL;
+  if (value !== value.trim() || value.includes("?") || value.includes("#")) {
+    return DEFAULT_NOTEBOOKS_API_BASE_URL;
+  }
+
+  try {
+    const url = new URL(value);
+    if (
+      !["app:", "http:", "https:"].includes(url.protocol)
+      || !url.hostname
+      || url.username
+      || url.password
+      || /^[a-z][a-z\d+.-]*:\/\/[^/?#]*@/i.test(value)
+      || url.search
+      || url.hash
+    ) {
+      return DEFAULT_NOTEBOOKS_API_BASE_URL;
+    }
+    if (!url.pathname.endsWith("/")) url.pathname += "/";
+    return url.toString();
+  } catch {
+    return DEFAULT_NOTEBOOKS_API_BASE_URL;
+  }
+}
+
+export const NOTEBOOKS_API_BASE_URL = resolveNotebooksApiBaseUrl(
+  process.env.NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL,
+);
 
 export interface PublicIndex<T> {
   schemaVersion: 1;

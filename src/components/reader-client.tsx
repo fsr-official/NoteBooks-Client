@@ -11,6 +11,12 @@ import {
   publicMediaUrl,
   type ChapterBundleDocument,
 } from "@/lib/api-client";
+import {
+  getDesktopBridge,
+  isDesktopLocalNoteContent,
+  isValidLocalNoteId,
+  isValidLocalNotePath,
+} from "@/lib/desktop-bridge";
 import { precompiledChapterId } from "@/lib/chapter-bundle/selection";
 import { renderNote, type RenderedNote } from "@/lib/markdown/renderer";
 import type { ReaderFile } from "@/lib/reader-types";
@@ -22,10 +28,18 @@ const RETURN_ROUTES = new Set([
   "/commerce",
   "/humanities",
   "/developers",
+  "/local",
 ]);
 
 type LoadedReader =
   | { kind: "chapter"; document: ChapterBundleDocument; backHref: string }
+  | {
+      kind: "local-markdown";
+      backHref: string;
+      fileName: string;
+      path: string;
+      rendered: RenderedNote;
+    }
   | {
       kind: "html";
       source: string;
@@ -118,6 +132,40 @@ function validateIdentity(owner: string | null, repo: string | null, path: strin
   return null;
 }
 
+function LocalMarkdownReader({
+  backHref,
+  fileName,
+  path,
+  rendered,
+  readerFontClassName,
+}: {
+  backHref: string;
+  fileName: string;
+  path: string;
+  rendered: RenderedNote;
+  readerFontClassName: string;
+}) {
+  return (
+    <main className={`next-note-reader ${readerFontClassName}`}>
+      <header className="next-reader-toolbar">
+        <Link className="next-reader-back" href={backHref}>
+          <span aria-hidden="true">←</span>
+          <span>Local library</span>
+        </Link>
+        <div className="next-reader-title">
+          <strong>{fileName}</strong>
+          <span>Local file · {path}</span>
+        </div>
+      </header>
+      <article className="next-reader-content">
+        <div className="reader-document-card">
+          <div className="markdown-content" dangerouslySetInnerHTML={{ __html: rendered.html }} />
+        </div>
+      </article>
+    </main>
+  );
+}
+
 export function ReaderClient({ readerFontClassName }: { readerFontClassName: string }) {
   const searchParams = useSearchParams();
   const query = useMemo(() => searchParams.toString(), [searchParams]);
@@ -136,6 +184,40 @@ export function ReaderClient({ readerFontClassName }: { readerFontClassName: str
 
     void (async () => {
       const params = new URLSearchParams(query);
+      const sourceValues = params.getAll("source");
+      if (sourceValues.length > 0) {
+        if (sourceValues.length !== 1 || sourceValues[0] !== "local") {
+          throw new Error("This reader link contains an unsupported content source.");
+        }
+
+        const ids = params.getAll("id");
+        const paths = params.getAll("path");
+        const id = ids.length === 1 ? ids[0] : null;
+        const path = paths.length === 1 ? paths[0] : null;
+        if (!isValidLocalNoteId(id) || !isValidLocalNotePath(path)) {
+          throw new Error("This local note link is missing a valid local identity or relative Markdown path.");
+        }
+
+        const bridge = getDesktopBridge();
+        if (!bridge) {
+          throw new Error("Local notes are available only when this page is opened in the NoteBooks desktop app.");
+        }
+        const note = await bridge.readLocalNote(id);
+        if (!active) return;
+        if (!isDesktopLocalNoteContent(note) || note.id !== id || note.path !== path) {
+          throw new Error("The desktop app returned a local note that does not match this link.");
+        }
+
+        commit({
+          kind: "local-markdown",
+          backHref: safeReturnPath(oneParam(params, "returnTo")),
+          fileName: note.title?.trim() || path.split("/").at(-1) || path,
+          path,
+          rendered: renderNote(note.content),
+        });
+        return;
+      }
+
       const owner = oneParam(params, "owner");
       const repo = oneParam(params, "repo");
       const path = oneParam(params, "path");
@@ -244,6 +326,18 @@ export function ReaderClient({ readerFontClassName }: { readerFontClassName: str
         sourceCommitSha={loaded.document.sourceRevision}
         stale={false}
         backHref={loaded.backHref}
+      />
+    );
+  }
+
+  if (loaded.kind === "local-markdown") {
+    return (
+      <LocalMarkdownReader
+        backHref={loaded.backHref}
+        fileName={loaded.fileName}
+        path={loaded.path}
+        readerFontClassName={readerFontClassName}
+        rendered={loaded.rendered}
       />
     );
   }

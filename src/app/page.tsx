@@ -79,6 +79,7 @@ export default function HomePage() {
           <p>Pick up where you left off, or create an account to establish a persistent identity.</p>
         </div>
         <div className={styles.studyActions}>
+          <Link href="/local">Open local notes <span aria-hidden="true">↗</span></Link>
           <Link href="/account">View your account <span aria-hidden="true">→</span></Link>
           <Link href="/register">Create an account <span aria-hidden="true">↗</span></Link>
         </div>
