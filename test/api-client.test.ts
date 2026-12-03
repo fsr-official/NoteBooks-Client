@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiClientError,
   apiClient,
+  DEFAULT_NOTEBOOKS_API_BASE_URL,
   NOTEBOOKS_API_BASE_URL,
   NOTEBOOKS_PUBLIC_CLIENT_ID,
   publicMediaUrl,
+  resolveNotebooksApiBaseUrl,
 } from "../src/lib/api-client";
 
 afterEach(() => {
@@ -12,6 +14,31 @@ afterEach(() => {
 });
 
 describe("static Backend API client", () => {
+  it("keeps the placeholder API base by default", () => {
+    expect(resolveNotebooksApiBaseUrl(undefined)).toBe(DEFAULT_NOTEBOOKS_API_BASE_URL);
+    expect(NOTEBOOKS_API_BASE_URL).toBe(DEFAULT_NOTEBOOKS_API_BASE_URL);
+  });
+
+  it.each([
+    ["HTTPS with a path", "https://api.example.com/notebooks/v1", "https://api.example.com/notebooks/v1/"],
+    ["loopback HTTP", "http://127.0.0.1:8080/api/v1", "http://127.0.0.1:8080/api/v1/"],
+    ["Electron app origin", "app://notebooks/api/v1/", "app://notebooks/api/v1/"],
+  ])("accepts a configured %s API base", (_label, input, expected) => {
+    expect(resolveNotebooksApiBaseUrl(input)).toBe(expected);
+  });
+
+  it.each([
+    ["nonloopback HTTP", "http://api.example.com/api/v1/"],
+    ["credentials", "https://user:password@api.example.com/api/v1/"],
+    ["query", "https://api.example.com/api/v1/?debug=1"],
+    ["fragment", "https://api.example.com/api/v1/#section"],
+    ["unsupported scheme", "file:///api/v1/"],
+  ])("rejects an unsafe configured API base with %s", (_label, input) => {
+    expect(() => resolveNotebooksApiBaseUrl(input)).toThrow(
+      "NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL",
+    );
+  });
+
   it("requests public content with encoded identity, required headers, and no ambient credentials", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("## Note", {
       status: 200,
