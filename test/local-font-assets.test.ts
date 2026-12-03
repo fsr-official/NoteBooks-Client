@@ -17,6 +17,7 @@ describe("locally bundled UI fonts", () => {
       repository: string;
       commit: string;
       fonts: Array<{
+        family: string;
         files: Array<{ path: string }>;
         licenseFile: string;
       }>;
@@ -24,10 +25,27 @@ describe("locally bundled UI fonts", () => {
 
     expect(layout).toContain('from "next/font/local"');
     expect(layout).not.toContain("next/font/google");
+    expect(layout).toContain(
+      '{ path: "../../public/fonts/notebooks-ui/DMMono-Regular.ttf", weight: "400" }',
+    );
+    expect(layout).toContain(
+      '{ path: "../../public/fonts/notebooks-ui/DMMono-Medium.ttf", weight: "500" }',
+    );
     expect(layout).toContain('weight: "100 1000"');
     expect(layout).toContain('weight: "200 800"');
+    expect(layout.match(/display: "swap"/g)).toHaveLength(3);
     expect(provenance.repository).toBe("google/fonts");
     expect(provenance.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(
+      provenance.fonts.map(({ family, files }) => ({
+        family,
+        files: files.map(({ path }) => path),
+      })),
+    ).toEqual([
+      { family: "DM Mono", files: ["DMMono-Regular.ttf", "DMMono-Medium.ttf"] },
+      { family: "DM Sans", files: ["DMSans-Variable.ttf"] },
+      { family: "Manrope", files: ["Manrope-Variable.ttf"] },
+    ]);
 
     for (const font of provenance.fonts) {
       for (const file of font.files) {
