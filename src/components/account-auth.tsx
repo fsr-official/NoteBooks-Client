@@ -13,6 +13,7 @@ import {
   clearAuthenticatedClientIdentity,
   updateAuthenticatedClientProfile,
 } from "@/lib/client-session";
+import { apiClient, type AuthRateLimitAction } from "@/lib/api-client";
 
 type AuthMode = "login" | "register" | "account";
 
@@ -38,16 +39,10 @@ async function saveUserName(event: FormEvent<HTMLFormElement>, state: {
     if (sessionError) throw sessionError;
     if (!sessionData.session) throw new Error("Your session expired. Sign in again to continue.");
 
-    const response = await fetch("/api/account/profile", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${sessionData.session.access_token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ userName: accountUserName }),
-    });
-    const result = await response.json() as { accountId?: string; userName?: string; error?: string };
-    if (!response.ok) throw new Error(result.error || "Unable to update your User Name.");
+    const result = await apiClient.patchMyProfile(
+      { userName: accountUserName },
+      sessionData.session.access_token,
+    );
     if (result.userName) {
       setAccountUserName(result.userName);
       updateAuthenticatedClientProfile(result.accountId || accountLabel, result.userName);
@@ -132,16 +127,8 @@ function AuthContent({ mode }: AccountAuthProps) {
     setCaptchaResetKey((current) => current + 1);
   }
 
-  async function checkAuthRateLimit(action: string) {
-    const response = await fetch("/api/account/auth-rate-limit", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    const result = await response.json() as { error?: string };
-    if (!response.ok) {
-      throw new Error(result.error || "Authentication is temporarily unavailable.");
-    }
+  async function checkAuthRateLimit(action: AuthRateLimitAction) {
+    await apiClient.checkAuthRateLimit(action);
   }
 
   function clearSavedChatHistory() {
@@ -179,19 +166,18 @@ function AuthContent({ mode }: AccountAuthProps) {
         setUser(signedInUser);
         setIdentities(signedInUser?.identities ?? []);
         if (mode === "account" && signedInUser) {
-          void getSupabaseBrowserClient()
-            .from("accounts")
-            .select("account_id, user_name")
-            .eq("auth_user_id", signedInUser.id)
-            .single()
-            .then(({ data: account, error: accountError }) => {
+          void getSupabaseBrowserClient().auth.getSession()
+            .then(async ({ data: accountSession, error: accountSessionError }) => {
               if (!active) return;
-              if (accountError) {
-                setError(`Unable to load account details: ${accountError.message}`);
-                return;
-              }
-              setAccountLabel(account.account_id);
-              setAccountUserName(account.user_name);
+              if (accountSessionError) throw accountSessionError;
+              if (!accountSession.session) throw new Error("Your session expired. Sign in again to continue.");
+              const account = await bindAuthenticatedClientSession(accountSession.session.access_token);
+              if (!active) return;
+              setAccountLabel(account.userId);
+              setAccountUserName(account.userName);
+            })
+            .catch((accountError: unknown) => {
+              if (active) setError(`Unable to load account details: ${accountError instanceof Error ? accountError.message : "request failed"}`);
             });
         }
       })
@@ -212,16 +198,7 @@ function AuthContent({ mode }: AccountAuthProps) {
       const { data: sessionData, error: sessionError } = await getSupabaseBrowserClient().auth.getSession();
       if (sessionError) throw sessionError;
       if (!sessionData.session) throw new Error("Your session expired. Sign in again to view usage.");
-      const response = await fetch("/api/account/ai-usage", {
-        headers: { authorization: `Bearer ${sessionData.session.access_token}` },
-        cache: "no-store",
-      });
-      const result = await response.json() as AiUsageSummary | { error?: string };
-      if (!response.ok) {
-        const message = "error" in result ? result.error : undefined;
-        throw new Error(message || "AI usage is unavailable.");
-      }
-      const summary = result as AiUsageSummary;
+      const summary = await apiClient.getMyAiUsage(sessionData.session.access_token);
       const counts = [
         summary.month_requests,
         summary.month_prompt_tokens,
@@ -383,16 +360,7 @@ function AuthContent({ mode }: AccountAuthProps) {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) throw sessionError;
       if (!sessionData.session) throw new Error("Your session expired. Sign in again to continue.");
-      const response = await fetch("/api/account/email", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${sessionData.session.access_token}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ captchaToken }),
-      });
-      const result = await response.json() as { verified?: boolean; error?: string };
-      if (!response.ok) throw new Error(result.error || "Unable to change your email address.");
+      const result = await apiClient.verifyMyEmailChange(captchaToken, sessionData.session.access_token);
       if (result.verified !== true) throw new Error("Security verification failed. Please complete the check again.");
 
       const { error: emailError } = await supabase.auth.updateUser(

@@ -7,6 +7,7 @@ import { renderChatMarkdown } from "@/lib/markdown/chat";
 import type { NoteSearchBlock, NoteSection } from "@/lib/markdown/renderer";
 import { READER_CHAT_STORAGE_PREFIX } from "@/lib/reader-chat-storage";
 import type { ReaderFile } from "@/lib/reader-types";
+import { apiClient } from "@/lib/api-client";
 
 type ReaderChatMessage = {
   id: string;
@@ -221,15 +222,7 @@ export function ReaderChatPanel({
         throw new Error("Sign in to use Medium, High, or Extra AI effort. Low is available without an account.");
       }
       const context = getRelevantNoteContext(message, searchIndex, tree, activeSectionId, selectedChatText);
-      const response = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: {
-          ...(sessionData.session
-            ? { authorization: `Bearer ${sessionData.session.access_token}` }
-            : {}),
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
+      const result = await apiClient.postAiChat({
           context,
           history: priorMessages,
           tier: aiTier,
@@ -237,19 +230,11 @@ export function ReaderChatPanel({
           noteTitle: `${file.fileName} (${file.repository}/${file.path})`,
           visitorId,
           webSearch: webSearchEnabled,
-        }),
-      });
-      const result = await response.json() as {
-        answer?: string;
-        model?: string;
-        tier?: string;
-        usage?: { promptTokens?: number; completionTokens?: number; requestsRemaining?: number };
-        error?: string;
-      };
-      const answer = typeof result.answer === "string" ? result.answer : "";
-      const model = typeof result.model === "string" ? result.model : "";
-      if (!response.ok || !answer || !/^[A-Za-z0-9._/-]{1,100}$/.test(model)) {
-        throw new Error(result.error || "The AI service could not answer this question.");
+        }, sessionData.session ? { accessToken: sessionData.session.access_token } : {});
+      const answer = result.answer;
+      const model = result.model;
+      if (!answer || !/^[A-Za-z0-9._/-]{1,100}$/.test(model)) {
+        throw new Error("The AI service returned an invalid answer.");
       }
       setChatMessages((current) => [...current, {
         id: crypto.randomUUID(),

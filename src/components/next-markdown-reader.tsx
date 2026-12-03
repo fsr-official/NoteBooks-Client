@@ -13,6 +13,7 @@ import {
   readerSourceRevision,
   writeRenderedNote,
 } from "@/lib/reader-render-cache";
+import { apiClient } from "@/lib/api-client";
 
 type ReaderWindow = Window & {
   Desmos?: {
@@ -696,13 +697,13 @@ export function NextMarkdownReader({
           });
           const runnableBlocks = compiledBlocks.filter(({ result }) => result.ok);
           if (runnableBlocks.length) {
-            await loadScript("/api/desmos.js", 30_000);
+            await apiClient.loadDesmosScript("2d");
             if (!active) return true;
           }
           const desmos = runtime.Desmos;
           if (runnableBlocks.length && (!desmos?.GraphingCalculator || desmos.__notebooksUnavailable)) {
             runnableBlocks.forEach(({ block }) => setBlockError(block, "Desmos could not be loaded.", [
-              "Check that DESMOS_API_KEY is configured and the Desmos API is reachable.",
+              "Check that the Desmos service is available and try again.",
             ]));
           } else if (runnableBlocks.length && desmos?.GraphingCalculator) {
             for (const entry of runnableBlocks) {
@@ -775,7 +776,7 @@ export function NextMarkdownReader({
           });
           const runnableBlocks = compiledBlocks.filter(({ result }) => result.ok);
           if (runnableBlocks.length) {
-            await loadScript("/api/desmos3d.js", 30_000);
+            await apiClient.loadDesmosScript("3d");
             if (!active) return true;
           }
           const desmos = runtime.Desmos;

@@ -1,5 +1,5 @@
 export type ChapterReaderOptions = {
-  desmosApiKey?: string;
+  loadDesmos?: (kind: "2d" | "3d") => Promise<void>;
 };
 
 export function attachChapterReader(

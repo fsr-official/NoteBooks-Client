@@ -11,6 +11,7 @@ import {
   type PublicChatMessage,
 } from "@/lib/chat/messages";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 
 const POLL_ACTIVE_MS = 4_000;
 const POLL_IDLE_MS = 15_000;
@@ -98,15 +99,12 @@ export function ChatRoomView({ room }: { room: ChatRoom }) {
     async function poll() {
       if (cancelled || document.hidden) return; // resumed by the visibilitychange handler
       const cursor = cursorRef.current;
-      const query = cursor === null ? "" : `?after=${cursor}`;
       let delay: number;
       try {
-        const response = await fetch(`/api/chat/${room}/messages${query}`, {
+        const data = await apiClient.getChatMessages(room, cursor, {
           cache: "no-store",
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error(`Chat returned ${response.status}`);
-        const data = await response.json() as { messages?: unknown };
         const incoming = readPublicMessages(data.messages);
         failures = 0;
         setConnectionNote("");
@@ -184,32 +182,22 @@ export function ChatRoomView({ room }: { room: ChatRoom }) {
         setSendError("Your sign-in has expired. Please sign in again.");
         return;
       }
-      const response = await fetch(`/api/chat/${room}/messages`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      const body = await response.json().catch(() => null) as { message?: unknown; error?: unknown } | null;
-      if (response.status === 201 && body) {
-        const [message] = readPublicMessages([body.message]);
-        if (message) {
-          stickRef.current = true;
-          emptyPollsRef.current = 0;
-          merge([message], false);
-          setDraft("");
-          setCoolingDown(true);
-          cooldownTimerRef.current = setTimeout(() => setCoolingDown(false), CHAT_COOLDOWN_MS);
-          return;
-        }
-      }
-      if (response.status === 429) {
-        const wait = Number(response.headers.get("retry-after"));
+      const result = await apiClient.postChatMessage(room, text, token);
+      const [message] = readPublicMessages([result.message]);
+      if (!message) throw new Error("The chat service returned an invalid message.");
+      stickRef.current = true;
+      emptyPollsRef.current = 0;
+      merge([message], false);
+      setDraft("");
+      setCoolingDown(true);
+      cooldownTimerRef.current = setTimeout(() => setCoolingDown(false), CHAT_COOLDOWN_MS);
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 429) {
+        const wait = Number(error.retryAfter);
         setSendError(`Slow down — try again in ${wait > 0 ? `${wait}s` : "a moment"}.`);
-        return;
+      } else {
+        setSendError(error instanceof Error ? error.message : "Your message could not be sent.");
       }
-      setSendError(typeof body?.error === "string" ? body.error : "Your message could not be sent.");
-    } catch {
-      setSendError("Network error. Your message was not sent.");
     } finally {
       setSending(false);
     }

@@ -1,5 +1,7 @@
 "use client";
 
+import { apiClient } from "@/lib/api-client";
+
 export interface AuthenticatedClientIdentity {
   authUserId: string;
   githubUserId: string | null;
@@ -111,16 +113,7 @@ export interface BoundAccountSession {
 
 export async function bindAuthenticatedClientSession(accessToken: string): Promise<BoundAccountSession> {
   const sessionId = getOrCreateClientSessionId();
-  const response = await fetch("/api/account/session", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ sessionId }),
-  });
-  const result = await response.json() as BoundAccountSession & { error?: string };
-  if (!response.ok) throw new Error(result.error || "Unable to link this browser session to your account.");
+  const result = await apiClient.postMySession(sessionId, accessToken);
 
   setAuthenticatedClientIdentity({
     authUserId: result.authUserId,
