@@ -382,7 +382,7 @@ Potential energy: $V = $ sum over all **pairs**, $-Gm_im_j/r_{ij}$.
     expect(openingTags).toHaveLength(closingTags.length);
   });
 
-  it("resolves relative media and source links to the existing public routes", () => {
+  it("resolves relative media and source links to the Backend public-media API", () => {
     const result = renderNote(
       "[Diagram](../images/diagram.png)\n\n![Graph](./graph.svg)",
       {
@@ -393,8 +393,8 @@ Potential energy: $V = $ sum over all **pairs**, $-Gm_im_j/r_{ij}$.
       },
     );
 
-    expect(result.html).toContain("/api/media?owner=notebook-owner&amp;repo=study-notes&amp;path=NOTES%2Fimages%2Fdiagram.png");
-    expect(result.html).toContain("/api/media?owner=notebook-owner&amp;repo=study-notes&amp;path=NOTES%2FCHAPTER%2Fgraph.svg");
+    expect(result.html).toContain("https://backend.example.invalid/api/v1/public-media?owner=notebook-owner&amp;repo=study-notes&amp;path=NOTES%2Fimages%2Fdiagram.png");
+    expect(result.html).toContain("https://backend.example.invalid/api/v1/public-media?owner=notebook-owner&amp;repo=study-notes&amp;path=NOTES%2FCHAPTER%2Fgraph.svg");
   });
 
   it("uses explicit heading numbers without duplicating them in the outline title", () => {
@@ -436,7 +436,7 @@ Potential energy: $V = $ sum over all **pairs**, $-Gm_im_j/r_{ij}$.
     expect(result.html).toContain("<mark>important text</mark>");
     expect(result.html).toContain('href="/read?owner=owner&amp;repo=repo&amp;path=physics%2FRelated+Note.md&amp;branch=release%2F2026"');
     expect(result.html).toContain('class="obsidian-tag">#revision/topic</span>');
-    expect(result.html).toContain('src="/api/media?owner=owner&amp;repo=repo&amp;path=physics%2Fdiagram.png"');
+    expect(result.html).toContain('src="https://backend.example.invalid/api/v1/public-media?owner=owner&amp;repo=repo&amp;path=physics%2Fdiagram.png"');
     expect(result.html).toContain('data-task="in-progress"');
     expect(result.searchIndex.some((block) => block.text.includes("important text related #revision/topic"))).toBe(true);
   });
