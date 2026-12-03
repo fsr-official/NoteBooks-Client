@@ -1,0 +1,48 @@
+{
+  "repository": "google/fonts",
+  "commit": "a3ce071dcb9e6fee84b92523b8064a9eee8742ad",
+  "license": "SIL Open Font License 1.1",
+  "fonts": [
+    {
+      "family": "DM Mono",
+      "files": [
+        {
+          "path": "DMMono-Regular.ttf",
+          "weight": "400",
+          "gitBlob": "1cdda9146d31e5dfb28cf299548b73f502142ccc"
+        },
+        {
+          "path": "DMMono-Medium.ttf",
+          "weight": "500",
+          "gitBlob": "3e7a7634be5f0c2414f71f459c63c521ce59c5f2"
+        }
+      ],
+      "licenseFile": "OFL-DM-Mono.txt"
+    },
+    {
+      "family": "DM Sans",
+      "files": [
+        {
+          "path": "DMSans-Variable.ttf",
+          "weight": "100 1000",
+          "axes": {
+            "opsz": "9 40"
+          },
+          "gitBlob": "c672f98060af9b2c85fca704ebd5ad9a8717c1df"
+        }
+      ],
+      "licenseFile": "OFL-DM-Sans.txt"
+    },
+    {
+      "family": "Manrope",
+      "files": [
+        {
+          "path": "Manrope-Variable.ttf",
+          "weight": "200 800",
+          "gitBlob": "75274da58537d6123b14f2cd0c355ad4681fc2b3"
+        }
+      ],
+      "licenseFile": "OFL-Manrope.txt"
+    }
+  ]
+}
