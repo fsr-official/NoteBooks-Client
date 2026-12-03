@@ -1,7 +1,5 @@
 import { buildChapterOutline, outlineSectionId } from "./chapter-reader-outline.js";
 
-const DESMOS_API = "https://www.desmos.com/api/v1.11.4/calculator.js";
-const desmosLoads = new Map();
 
 function chapterData(root) {
   const block = root.querySelector("script[data-chapter-data]");
@@ -786,25 +784,6 @@ function attachDiagrams(root, cleanups) {
   }
 }
 
-function loadDesmos(apiKey) {
-  const existing = desmosLoads.get(apiKey);
-  if (existing) return existing;
-  const promise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = `${DESMOS_API}?apiKey=${encodeURIComponent(apiKey)}`;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      script.remove();
-      desmosLoads.delete(apiKey);
-      reject(new Error("Unable to load Desmos. Check the local API key and network connection."));
-    };
-    document.head.append(script);
-  });
-  desmosLoads.set(apiKey, promise);
-  return promise;
-}
-
 function showDesmosError(host, error) {
   const message = document.createElement("p");
   message.className = "reader-feature-error";
@@ -813,7 +792,7 @@ function showDesmosError(host, error) {
   host.replaceChildren(message);
 }
 
-function attachDesmos(root, apiKey, cleanups) {
+function attachDesmos(root, loadDesmos, cleanups) {
   for (const block of root.querySelectorAll("[data-desmos]")) {
     const request = block.querySelector("script[data-desmos-request]");
     if (!request) throw new Error(`Desmos block ${block.dataset.id || "(unknown)"} has no request data.`);
@@ -832,8 +811,9 @@ function attachDesmos(root, apiKey, cleanups) {
       load.disabled = true;
       error.replaceChildren();
       try {
-        if (!apiKey) throw new Error("Set DESMOS_API_KEY in .env.local to load graphs.");
-        await loadDesmos(apiKey);
+        if (!loadDesmos) throw new Error("The Desmos service is not configured in this reader.");
+        const kind = block.dataset.kind === "3d" ? "3d" : "2d";
+        await loadDesmos(kind);
         const api = window.Desmos;
         if (!api) throw new Error("The Desmos API did not initialize.");
         const data = JSON.parse(request.textContent || "{}");
@@ -893,7 +873,7 @@ export function attachChapterReader(root, options = {}) {
       attachFeature(root, () => attachChapterLayout(root, cleanups));
       attachFeature(root, () => activateGlossary(root, data, cleanups));
       attachFeature(root, () => attachDiagrams(root, cleanups));
-      attachFeature(root, () => attachDesmos(root, options.desmosApiKey || "", cleanups));
+      attachFeature(root, () => attachDesmos(root, options.loadDesmos, cleanups));
     } else {
       attachFeature(root, () => {
         const outline = makePageOutline(root, data);

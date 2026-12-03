@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { STREAMS } from "@/lib/library-streams";
+import { apiClient } from "@/lib/api-client";
 
 type IdleDeadlineLike = {
   didTimeout: boolean;
@@ -16,9 +17,7 @@ type IdleWindow = Window & {
   cancelIdleCallback?: (handle: number) => void;
 };
 
-const publicStreamJsonUrls = STREAMS.map(({ id }) =>
-  `/api/public/json/${id}-tree.json`,
-);
+const publicStreamIds = STREAMS.map(({ id }) => id);
 
 export default function LandingStreamPrefetch() {
   useEffect(() => {
@@ -30,30 +29,18 @@ export default function LandingStreamPrefetch() {
     const idleWindow = window as IdleWindow;
 
     const prefetchNext = async () => {
-      if (cancelled || nextUrlIndex >= publicStreamJsonUrls.length) return;
+      if (cancelled || nextUrlIndex >= publicStreamIds.length) return;
 
-      const url = publicStreamJsonUrls[nextUrlIndex];
+      const stream = publicStreamIds[nextUrlIndex];
       nextUrlIndex += 1;
       const controller = new AbortController();
       activeRequest = controller;
 
       try {
-        const response = await fetch(url, {
+        await apiClient.getPublicTreeIndex(stream, {
           cache: "force-cache",
-          credentials: "omit",
           signal: controller.signal,
         });
-        if (response.ok && response.body) {
-          const reader = response.body.getReader();
-          try {
-            while (!cancelled) {
-              const { done } = await reader.read();
-              if (done) break;
-            }
-          } finally {
-            reader.releaseLock();
-          }
-        }
       } catch {
         // Prefetch is optional; a failed public index must not affect the landing page.
       } finally {
@@ -63,7 +50,7 @@ export default function LandingStreamPrefetch() {
     };
 
     const scheduleNext = () => {
-      if (cancelled || nextUrlIndex >= publicStreamJsonUrls.length) return;
+      if (cancelled || nextUrlIndex >= publicStreamIds.length) return;
 
       if (idleWindow.requestIdleCallback) {
         scheduledAsIdleWork = true;

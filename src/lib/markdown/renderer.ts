@@ -5,6 +5,7 @@ import sup from "markdown-it-sup";
 import taskLists from "markdown-it-task-lists";
 import texmath from "markdown-it-texmath";
 import katex from "katex";
+import { publicMediaUrl } from "@/lib/api-client";
 
 export type NoteSection = {
   id: string;
@@ -749,12 +750,11 @@ export function rewriteSourceUrl(value: string, source: RenderNoteSource, isImag
   if (!resolvedPath) return value;
   const isMedia = /\.(?:bmp|gif|ico|jpe?g|mp3|mp4|ogg|pdf|png|svg|wav|webm|webp)$/i.test(resolvedPath);
   if (isImage || isMedia) {
-    const params = new URLSearchParams({
+    return publicMediaUrl({
       owner: source.owner,
       repo: source.repository,
       path: resolvedPath,
-    });
-    return `/api/media?${params.toString()}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`;
+    }, fragment);
   }
   const path = resolvedPath.split("/").map(encodeURIComponent).join("/");
   const branch = source.branch.split("/").map(encodeURIComponent).join("/");

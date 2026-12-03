@@ -11,6 +11,7 @@ import {
   readerSourceRevision,
   writeRenderedNote,
 } from "@/lib/reader-render-cache";
+import { apiClient, NOTEBOOKS_API_BASE_URL } from "@/lib/api-client";
 
 const PdfReader = dynamic(() => import("./pdf-reader"), {
   ssr: false,
@@ -63,14 +64,13 @@ function publicMediaUrl(file: ReaderFile, path: string): string | null {
   if (!resolvedPath) return null;
   const [owner, repository] = file.repository.split("/");
   if (!owner || !repository) return null;
-  const params = new URLSearchParams({ owner, repo: repository, path: resolvedPath });
-  return `/api/media?${params.toString()}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`;
+  return apiClient.getPublicMediaUrl({ owner, repo: repository, path: resolvedPath }, fragment);
 }
 
 function catalogMediaUrl(file: ReaderFile): string {
   const [owner, repository] = file.repository.split("/");
-  const params = new URLSearchParams({ owner, repo: repository, path: file.filePath });
-  return `/api/media?${params.toString()}`;
+  if (!owner || !repository) throw new Error("The indexed repository identity is invalid.");
+  return apiClient.getPublicMediaUrl({ owner, repo: repository, path: file.filePath });
 }
 
 function isMarkdownFile(path: string): boolean {
@@ -79,8 +79,8 @@ function isMarkdownFile(path: string): boolean {
 
 function catalogRawUrl(file: ReaderFile, path: string): string {
   const [owner, repository] = file.repository.split("/");
-  const params = new URLSearchParams({ owner, repo: repository, path });
-  return `/api/raw?${params.toString()}`;
+  if (!owner || !repository) throw new Error("The indexed repository identity is invalid.");
+  return apiClient.getPublicContentUrl({ owner, repo: repository, path });
 }
 
 function configureRuntimeFile(runtimeWindow: ReaderWindow, file: ReaderFile): void {
@@ -98,7 +98,8 @@ function createReaderSanitizer(windowRef: Window & typeof globalThis): HtmlSanit
     if (node.nodeName !== "IFRAME" || data.attrName !== "src") return;
     try {
       const iframeUrl = new URL(data.attrValue, windowRef.location.origin);
-      if (iframeUrl.origin !== windowRef.location.origin || !iframeUrl.pathname.startsWith("/api/media")) {
+      const backendOrigin = new URL(NOTEBOOKS_API_BASE_URL).origin;
+      if (iframeUrl.origin !== backendOrigin || !iframeUrl.pathname.endsWith("/public-media")) {
         data.keepAttr = false;
       }
     } catch {
@@ -129,15 +130,20 @@ async function loadNoteTransclusions(
     }
 
     try {
-      const response = await fetch(catalogRawUrl(file, path), { signal });
-      if (!response.ok) throw new Error(`Embedded note request failed (${response.status}).`);
-      const source = await response.text();
+      const [owner, repository] = file.repository.split("/");
+      if (!owner || !repository) throw new Error("The indexed repository identity is invalid.");
+      const content = await apiClient.getPublicContent(
+        { owner, repo: repository, path },
+        { signal },
+      );
+      const source = content.source;
       const fileName = path.split("/").at(-1) ?? path;
       const embeddedFile: ReaderFile = {
         ...file,
         fileName,
         filePath: path,
-        fileSha: response.headers.get("x-file-sha") ?? "",
+        fileSha: content.fileSha,
+        branch: content.branch,
       };
       configureRuntimeFile(runtimeWindow, embeddedFile);
       const rendered = runtimeWindow.markdownToHTML?.(source, path);
@@ -237,10 +243,12 @@ export function MarkdownReader({ file, onClose }: { file: ReaderFile; onClose: (
   const contentRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [owner, repository] = file.repository.split("/");
-  const sourceUrl = useMemo(() => {
-    const params = new URLSearchParams({ owner, repo: repository, path: file.filePath });
-    return `/api/raw?${params.toString()}`;
-  }, [file.filePath, owner, repository]);
+  const sourceUrl = useMemo(
+    () => owner && repository
+      ? apiClient.getPublicContentUrl({ owner, repo: repository, path: file.filePath })
+      : "",
+    [file.filePath, owner, repository],
+  );
   const markdownFile = isMarkdownFile(file.filePath);
   const previewKind = mediaPreviewKind(file.filePath);
   const mediaUrl = useMemo(() => catalogMediaUrl(file), [file]);
@@ -257,13 +265,17 @@ export function MarkdownReader({ file, onClose }: { file: ReaderFile; onClose: (
 
     void (async () => {
       try {
-        const [response] = await Promise.all([
-          fetch(sourceUrl, { signal: controller.signal, cache: "force-cache" }),
+        const [content] = await Promise.all([
+          owner && repository
+            ? apiClient.getPublicContent(
+              { owner, repo: repository, path: file.filePath },
+              { signal: controller.signal, cache: "force-cache" },
+            )
+            : Promise.reject(new Error("The indexed repository identity is invalid.")),
           markdownFile ? loadMarkdownRuntime() : Promise.resolve(),
         ]);
         if (!active) return;
-        if (!response.ok) throw new Error(`Unable to open this note (${response.status}).`);
-        const markdown = await response.text();
+        const markdown = content.source;
         if (!active) return;
 
         if (!markdownFile) {
@@ -275,7 +287,7 @@ export function MarkdownReader({ file, onClose }: { file: ReaderFile; onClose: (
         const runtimeWindow = window as ReaderWindow;
         configureRuntimeFile(runtimeWindow, file);
         const revision = await readerSourceRevision(
-          response.headers.get("x-file-sha") || file.fileSha,
+          content.fileSha || file.fileSha,
           markdown,
         );
         const cacheKey = readerRenderCacheKey({

@@ -10,6 +10,11 @@ import { STREAMS, type LibraryId } from "@/lib/library-streams";
 import { readerHref } from "@/lib/reader-navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  apiClient,
+  type PublicFileLookup,
+  type PublicRepositoryLookup,
+} from "@/lib/api-client";
+import {
   bindAuthenticatedClientSession,
   clearAuthenticatedClientIdentity,
   CLIENT_SESSION_CHANGE_EVENT,
@@ -30,33 +35,8 @@ type ThemeGroup = { label: string; presets: ThemePreset[] };
 type FileFilter = "all" | "markdown" | "pdf" | "other";
 type FileSort = "recommended" | "name-asc" | "name-desc";
 
-interface FileLookup {
-  branch: string;
-  fileName: string;
-  filePath: string;
-  fileSha: string;
-  repository: string;
-  repositoryId: string;
-  root: string;
-}
-
-interface RepositoryLookup {
-  branch: string;
-  classOrStream: string;
-  id: string;
-  lfs: boolean;
-  name: string;
-  owner: string;
-  pages: boolean;
-  priority: number | null;
-  repoName: string;
-  root: string;
-}
-
-interface IndexResponse<T> {
-  schemaVersion: number;
-  entries: Record<string, T>;
-}
+type FileLookup = PublicFileLookup;
+type RepositoryLookup = PublicRepositoryLookup;
 
 interface FileHistoryEntry {
   file: FileLookup;
@@ -195,13 +175,6 @@ function isFileLookup(value: unknown): value is FileLookup {
     && typeof file.repository === "string"
     && typeof file.repositoryId === "string"
     && typeof file.root === "string";
-}
-
-function publicTextUrl(file: FileLookup): string | null {
-  const [owner, repository, ...extra] = file.repository.split("/");
-  if (!owner || !repository || extra.length > 0) return null;
-  const params = new URLSearchParams({ owner, repo: repository, path: file.filePath });
-  return `/api/raw?${params.toString()}`;
 }
 
 function isTextPreviewFile(fileName: string): boolean {
@@ -405,12 +378,7 @@ export function NotebookWorkspace({ initialStream }: { initialStream: string }) 
 
   useEffect(() => {
     const route = stream === "home" ? "/" : stream === "developer" ? "/developers" : `/${stream}`;
-    void fetch("/api/telemetry/page-view", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ route }),
-      keepalive: true,
-    }).catch((error: unknown) => {
+    void apiClient.recordPageView(route).catch((error: unknown) => {
       console.warn("Unable to record page view", error);
     });
   }, [stream]);
@@ -493,31 +461,21 @@ export function NotebookWorkspace({ initialStream }: { initialStream: string }) 
     setIndexError("");
     try {
       const [treeResponse, repositoriesResponse] = await Promise.all([
-        fetch(`/api/public/json/${selectedStream}-tree.json`, { signal }),
+        apiClient.getPublicTreeIndex(selectedStream, { signal }),
         repoCache.current
           ? Promise.resolve(null)
-          : fetch("/api/public/json/github_repositories.json", { signal }),
+          : apiClient.getPublicRepositoryIndex({ signal }),
       ]);
-      if (!treeResponse.ok) throw new Error(`The ${streamTitle(selectedStream)} library is unavailable (${treeResponse.status}).`);
-      const tree = await treeResponse.json() as IndexResponse<FileLookup>;
-      if (tree.schemaVersion !== 1 || typeof tree.entries !== "object" || tree.entries === null) {
-        throw new Error("The library index has an unsupported format.");
-      }
 
       if (repositoriesResponse) {
-        if (!repositoriesResponse.ok) throw new Error(`The repository catalog is unavailable (${repositoriesResponse.status}).`);
-        const repositoryIndex = await repositoriesResponse.json() as IndexResponse<RepositoryLookup>;
-        if (repositoryIndex.schemaVersion !== 1 || typeof repositoryIndex.entries !== "object") {
-          throw new Error("The repository catalog has an unsupported format.");
-        }
-        repoCache.current = repositoryIndex.entries;
-        setRepositories(repositoryIndex.entries);
+        repoCache.current = repositoriesResponse.entries;
+        setRepositories(repositoriesResponse.entries);
       } else if (repoCache.current) {
         setRepositories(repoCache.current);
       }
 
-      indexCache.current.set(selectedStream, tree.entries);
-      setFiles(tree.entries);
+      indexCache.current.set(selectedStream, treeResponse.entries);
+      setFiles(treeResponse.entries);
       setIndexState("ready");
     } catch (error) {
       if (signal?.aborted) return;
@@ -677,16 +635,15 @@ export function NotebookWorkspace({ initialStream }: { initialStream: string }) 
     if (!selectedFile || !isTextPreviewFile(selectedFile.file.fileName)) return;
     const file = selectedFile.file;
     if (filePreviewRequestsRef.current.has(file.fileSha)) return;
-    const url = publicTextUrl(file);
-    if (!url) return;
+    const [owner, repo, ...extra] = file.repository.split("/");
+    if (!owner || !repo || extra.length > 0) return;
 
     filePreviewRequestsRef.current.add(file.fileSha);
     const controller = new AbortController();
-    void fetch(url, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error(`Preview unavailable (${response.status}).`);
-        return response.text();
-      })
+    void apiClient.getPublicContent(
+      { owner, repo, path: file.filePath },
+      { signal: controller.signal },
+    )
       .catch(() => undefined);
     return () => controller.abort();
   }, [selectedFile]);

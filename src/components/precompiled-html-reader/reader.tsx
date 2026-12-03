@@ -7,6 +7,7 @@ import type { ReaderChatPanelProps } from "@/components/reader-chat-panel";
 import type { AiTier } from "@/lib/ai-tiers";
 import type { NoteSearchBlock, NoteSection } from "@/lib/markdown/renderer";
 import type { ReaderFile } from "@/lib/reader-types";
+import { apiClient } from "@/lib/api-client";
 import {
   readerRenderCacheKey,
   readerSourceRevision,
@@ -23,7 +24,6 @@ type Props = {
   fileSha: string;
   backHref: string;
   readerFontClassName: string;
-  desmosApiKey?: string;
   stale?: boolean;
 };
 
@@ -96,7 +96,6 @@ export function PrecompiledHtmlReader({
   fileSha,
   backHref,
   readerFontClassName,
-  desmosApiKey,
   stale = false,
 }: Props) {
   const [runtimeError, setRuntimeError] = useState<{ html: string; message: string } | null>(null);
@@ -157,7 +156,7 @@ export function PrecompiledHtmlReader({
 
     import("./runtime/chapter-reader.js")
       .then(({ attachChapterReader }) => {
-        if (active) detach = attachChapterReader(article, { desmosApiKey });
+        if (active) detach = attachChapterReader(article, { loadDesmos: apiClient.loadDesmosScript });
       })
       .catch((error: unknown) => {
         if (active) {
@@ -173,7 +172,7 @@ export function PrecompiledHtmlReader({
       activeSectionObserver?.disconnect();
       detach?.();
     };
-  }, [contentElement, context, desmosApiKey, html]);
+  }, [contentElement, context, html]);
 
   useEffect(() => {
     let active = true;

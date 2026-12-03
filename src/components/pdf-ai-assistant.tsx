@@ -5,6 +5,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { AI_TIERS, isAiTier, type AiTier } from "@/lib/ai-tiers";
 import { renderChatMarkdown } from "@/lib/markdown/chat";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { apiClient } from "@/lib/api-client";
 
 type PdfChatMessage = {
   id: string;
@@ -179,13 +180,7 @@ export function PdfAiAssistant({
       if (!context.some(({ text }) => text.trim())) {
         setNotice("No selectable text was found on the current PDF page. Select text or ask a general question.");
       }
-      const response = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: {
-          ...(sessionData.session ? { authorization: `Bearer ${sessionData.session.access_token}` } : {}),
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
+      const result = await apiClient.postAiChat({
           context,
           history: previousMessages,
           tier,
@@ -193,19 +188,11 @@ export function PdfAiAssistant({
           noteTitle: `${fileName} (PDF)`,
           visitorId,
           webSearch,
-        }),
-      });
-      const result = await response.json() as {
-        answer?: string;
-        model?: string;
-        tier?: string;
-        error?: string;
-      };
+        }, sessionData.session ? { accessToken: sessionData.session.access_token } : {});
       const answer = result.answer;
       const model = result.model;
-      if (!response.ok || typeof answer !== "string" || !answer
-          || typeof model !== "string" || !/^[A-Za-z0-9._/-]{1,100}$/.test(model)) {
-        throw new Error(result.error || "The AI service could not answer this question.");
+      if (!answer || !/^[A-Za-z0-9._/-]{1,100}$/.test(model)) {
+        throw new Error("The AI service returned an invalid answer.");
       }
       setMessages((current) => [...current, {
         id: crypto.randomUUID(),
