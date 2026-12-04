@@ -68,13 +68,7 @@ export async function isRepositoryMdxRenderingEnabled(
   }
 }
 
-export function isTrustedMdxRepository(owner: string, repository: string): boolean {
-  const entries = process.env.TRUSTED_MDX_REPOSITORIES;
-  if (!entries) return false;
-  const key = `${owner}/${repository}`.toLowerCase();
-  return entries
-    .split(",")
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean)
-    .includes(key);
+export async function isTrustedMdxRepository(owner: string, repository: string): Promise<boolean> {
+  return await isMdxRenderingEnabled()
+    && await isRepositoryMdxRenderingEnabled(owner, repository);
 }

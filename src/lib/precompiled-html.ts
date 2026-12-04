@@ -17,7 +17,7 @@ export function localPrecompiledHtmlDirectory(
   const nodeEnv = options.nodeEnv ?? process.env.NODE_ENV;
   if (nodeEnv !== "development") return undefined;
 
-  const configuredDirectory = options.configuredDirectory ?? process.env.NOTEBOOKS_MDX_HTML_DIRECTORY;
+  const configuredDirectory = options.configuredDirectory;
   if (configuredDirectory?.trim()) return configuredDirectory.trim();
 
   if (owner.toLowerCase() !== "fsr-official" || repository.toLowerCase() !== "notebooks-developers") {

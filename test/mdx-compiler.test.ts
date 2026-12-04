@@ -1,8 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement, type ReactNode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { compileMdx, MdxCompileError, renderMdxNote } from "@/lib/markdown/mdx-compiler";
+
+const mdxTrust = vi.hoisted(() => ({
+  isTrustedMdxRepository: vi.fn(),
+}));
+
+vi.mock("@/lib/mdx-feature-flag", () => ({
+  isTrustedMdxRepository: mdxTrust.isTrustedMdxRepository,
+}));
 
 const compilerGuidePath = resolve(
   process.cwd(),
@@ -15,16 +23,12 @@ const sourceInfo = {
   branch: "main",
   filePath: "research-and-development/mdx-compiler.mdx",
 };
-const previousTrustList = process.env.TRUSTED_MDX_REPOSITORIES;
-
-afterEach(() => {
-  if (previousTrustList === undefined) delete process.env.TRUSTED_MDX_REPOSITORIES;
-  else process.env.TRUSTED_MDX_REPOSITORIES = previousTrustList;
+beforeEach(() => {
+  mdxTrust.isTrustedMdxRepository.mockResolvedValue(true);
 });
 
 describe("renderMdxNote", () => {
   it("executes expressions and renders application-provided React components", async () => {
-    process.env.TRUSTED_MDX_REPOSITORIES = "notebooks/developers";
     const result = await renderMdxNote(
       [
         "# Executable MDX",
@@ -48,8 +52,8 @@ describe("renderMdxNote", () => {
     expect(result.tree).toMatchObject([{ title: "Executable MDX" }]);
   });
 
-  it("blocks execution for repositories outside the explicit trust list", async () => {
-    process.env.TRUSTED_MDX_REPOSITORIES = "another-owner/trusted-notes";
+  it("blocks execution when the Supabase repository setting is disabled", async () => {
+    mdxTrust.isTrustedMdxRepository.mockResolvedValue(false);
     const executable = "{" + "globalThis.__mdxSentinel = true" + "}";
 
     await expect(renderMdxNote(executable, sourceInfo)).rejects.toThrow(
@@ -59,14 +63,12 @@ describe("renderMdxNote", () => {
   });
 
   it("rejects imports and exports while permitting JSX expressions", async () => {
-    process.env.TRUSTED_MDX_REPOSITORIES = "notebooks/developers";
     await expect(compileMdx('import Button from "./button.js";')).rejects.toThrow(MdxCompileError);
     await expect(compileMdx("export const answer = 42;")).rejects.toThrow(MdxCompileError);
     await expect(compileMdx("The answer is {40 + 2}.")).resolves.toContain("40 + 2");
   });
 
   it("renders registered callouts, equations, and diagram runtime placeholders", async () => {
-    process.env.TRUSTED_MDX_REPOSITORIES = "notebooks/developers";
     const result = await renderMdxNote([
       "# Components",
       "",
@@ -114,7 +116,6 @@ describe("renderMdxNote", () => {
 
   if (compilerGuide) {
     it("compiles and renders this guide as its own test fixture", async () => {
-      process.env.TRUSTED_MDX_REPOSITORIES = "notebooks/developers";
       const rendered = await renderMdxNote(compilerGuide, sourceInfo);
 
       expect(rendered.html).toContain('id="react-elements-available-to-mdx"');

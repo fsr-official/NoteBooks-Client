@@ -301,9 +301,9 @@ export async function renderMdxNote(
   sourceInfo: RenderNoteSource,
   applicationComponents: MDXComponents = {},
 ): Promise<RenderedNote> {
-  if (!isTrustedMdxRepository(sourceInfo.owner, sourceInfo.repository)) {
+  if (!await isTrustedMdxRepository(sourceInfo.owner, sourceInfo.repository)) {
     throw new MdxCompileError(
-      `MDX execution is not enabled for ${sourceInfo.owner}/${sourceInfo.repository}. Add the exact repository to TRUSTED_MDX_REPOSITORIES.`,
+      `MDX execution is not enabled for ${sourceInfo.owner}/${sourceInfo.repository}. Enable MDX rendering for this repository in Supabase.`,
     );
   }
   const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");

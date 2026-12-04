@@ -30,7 +30,6 @@ export default defineConfig({
       NODE_ENV: "development",
       NEXT_TELEMETRY_DISABLED: "1",
       NOTEBOOKS_C2_FIXTURE: "1",
-      TRUSTED_MDX_REPOSITORIES: "notebooks-c2-fixture/read-c2-fixture",
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:3218",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_local_test_only",
       SUPABASE_URL: "http://127.0.0.1:3218",
