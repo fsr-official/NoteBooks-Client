@@ -172,6 +172,9 @@ importers:
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
+      '@notebooks/monolithic-notes-parser':
+        specifier: file:../../NoteBooks-Local.worktrees/20261214-planx32-p3-shared-parser/packages/monolithic-notes-parser
+        version: file:../../NoteBooks-Local.worktrees/20261214-planx32-p3-shared-parser/packages/monolithic-notes-parser
       '@supabase/supabase-js':
         specifier: ^2.119.0
         version: 2.119.0
@@ -916,6 +919,10 @@ packages:
   '@nolyfill/is-core-module@1.0.39':
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
+
+  '@notebooks/monolithic-notes-parser@file:../../NoteBooks-Local.worktrees/20261214-planx32-p3-shared-parser/packages/monolithic-notes-parser':
+    resolution: {directory: ../../NoteBooks-Local.worktrees/20261214-planx32-p3-shared-parser/packages/monolithic-notes-parser, type: directory}
+    engines: {node: '>=20.9.0'}
 
   '@playwright/test@1.65.1':
     resolution: {integrity: sha512-y+NCIRm2LvY4slUVWvGh1nujJ8RF/hEisIsq2mtUPgdQC4L701bq5hZGMhrpeXjACvwvO9tj5dJqhvM6TP9lbw==}
@@ -3746,6 +3753,8 @@ snapshots:
       fastq: 1.20.3
 
   '@nolyfill/is-core-module@1.0.39': {}
+
+  '@notebooks/monolithic-notes-parser@file:../../NoteBooks-Local.worktrees/20261214-planx32-p3-shared-parser/packages/monolithic-notes-parser': {}
 
   '@playwright/test@1.65.1':
     dependencies:
