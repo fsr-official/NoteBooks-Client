@@ -21,20 +21,41 @@ function scriptResponse(script: string, maxAge: number): Response {
   });
 }
 
-export async function getDesmosApiScript(kind: DesmosApiKind): Promise<Response> {
-  const apiKey = process.env.DESMOS_API_KEY?.trim();
-  if (!apiKey) return scriptResponse(UNAVAILABLE_SCRIPT, 60);
+interface DesmosScriptDocument {
+  kind: string;
+  apiVersion: string;
+  scriptSha256: string;
+  script: string;
+}
 
-  const url = `https://www.desmos.com/api/v1.11.4/calculator.js?apiKey=${encodeURIComponent(apiKey)}`;
+function desmosPath(kind: DesmosApiKind): string {
+  return kind === "graphing" ? "/desmos/2d" : "/desmos/3d";
+}
+
+export async function getDesmosApiScript(kind: DesmosApiKind): Promise<Response> {
+  const baseUrl = process.env.NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL?.replace(/\/$/, "");
+  if (!baseUrl) return scriptResponse(UNAVAILABLE_SCRIPT, 60);
+
   try {
-    const response = await fetch(url, {
-      headers: { Accept: "application/javascript, text/javascript, */*;q=0.8" },
+    const response = await fetch(`${baseUrl}${desmosPath(kind)}`, {
+      headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) throw new Error(`Desmos upstream returned HTTP ${response.status}`);
-    return scriptResponse(await response.text(), 300);
+    if (!response.ok) {
+      console.warn(`[api/desmos:${kind}] backend returned HTTP ${response.status}`);
+      return scriptResponse(UNAVAILABLE_SCRIPT, 60);
+    }
+    const document = (await response.json()) as DesmosScriptDocument;
+    if (!document?.script) {
+      console.warn(`[api/desmos:${kind}] backend response missing script`);
+      return scriptResponse(UNAVAILABLE_SCRIPT, 60);
+    }
+    return scriptResponse(document.script, 300);
   } catch (error) {
-    console.warn(`[api/desmos:${kind}] upstream unavailable`, error instanceof Error ? error.message : error);
+    console.warn(
+      `[api/desmos:${kind}] backend unavailable`,
+      error instanceof Error ? error.message : String(error),
+    );
     return scriptResponse(UNAVAILABLE_SCRIPT, 60);
   }
 }
