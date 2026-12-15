@@ -7,6 +7,12 @@ import {
   type ChapterManifestEntry,
 } from "@/lib/chapter-bundle/schema";
 import type { NoteFigure, NoteSearchBlock, NoteSection } from "@/lib/markdown/renderer";
+import {
+  createNotebooksClient,
+  NotebooksApiError,
+  type ApiResponse,
+  type NotebooksClient,
+} from "@/api/client/v1";
 
 export const DEFAULT_NOTEBOOKS_API_BASE_URL = "https://backend.example.invalid/api/v1/";
 export const NOTEBOOKS_PUBLIC_CLIENT_ID = "site-public";
@@ -416,6 +422,69 @@ async function loadDesmosScript(kind: DesmosKind): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Generated Backend /api/v1 client transport.
+//
+// The generated client (src/api/client/v1) is the single transport for
+// Backend /api/v1 calls. The base URL comes from one env var,
+// NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL, resolved through
+// resolveNotebooksApiBaseUrl above. X-Client-ID is set on every call by the
+// client itself; per-call user tokens are added through authenticatedClient.
+//
+// Routes whose callers pass AbortSignal/cache/keepalive semantics the
+// generated client does not model (getPublicContent, getPublicMdx,
+// getChapterBundle, getPublicTreeIndex, getPublicRepositoryIndex,
+// getChatMessages, getMyProgress, putMyProgress, getMySettings,
+// putMySettings, getMyAiUsage, getHealth, recordPageView) keep using the
+// explicit fetch executor below so those options are honoured exactly.
+function omitCredentialsFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return globalThis.fetch(input, { ...init, credentials: "omit" });
+}
+
+const publicClient: NotebooksClient = createNotebooksClient({
+  baseUrl: NOTEBOOKS_API_BASE_URL,
+  headers: { "X-Client-ID": NOTEBOOKS_PUBLIC_CLIENT_ID },
+  fetch: omitCredentialsFetch,
+});
+
+function authenticatedClient(accessToken: string | undefined): NotebooksClient {
+  const headers: Record<string, string> = {
+    "X-Client-ID": NOTEBOOKS_PUBLIC_CLIENT_ID,
+    "content-type": "application/json",
+  };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  return createNotebooksClient({
+    baseUrl: NOTEBOOKS_API_BASE_URL,
+    headers,
+    fetch: omitCredentialsFetch,
+  });
+}
+
+function authHeaders(accessToken: string | undefined): Record<string, string> {
+  return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+}
+
+function convertApiError(error: NotebooksApiError): ApiClientError {
+  return new ApiClientError(
+    error.error.message ?? error.message,
+    error as unknown as Response,
+    error.error.code ?? null,
+  );
+}
+
+async function clientResponse<T>(call: () => Promise<ApiResponse<T>>): Promise<ApiResponse<T>> {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof NotebooksApiError) throw convertApiError(error);
+    throw error;
+  }
+}
+
+async function clientData<T>(call: () => Promise<ApiResponse<T>>): Promise<T> {
+  return (await clientResponse(call)).data;
+}
+
 export const apiClient = {
   async getPublicRepositoryIndex(options: ApiRequestOptions = {}) {
     const index = await requestJson<unknown>("public-indexes/repositories", options);
@@ -471,10 +540,12 @@ export const apiClient = {
     file: { owner: string; repo: string; path: string },
     options: ApiRequestOptions = {},
   ): Promise<Headers> {
-    const response = await request(`public-media?${publicFileQuery(file)}`, {
-      ...options,
-      method: "HEAD",
-    });
+    const response = await clientResponse(() =>
+      publicClient.headIndexedPublicMedia({
+        query: { owner: file.owner, repo: file.repo, path: file.path },
+        headers: authHeaders(options.accessToken),
+      }),
+    );
     return response.headers;
   },
 
@@ -489,7 +560,7 @@ export const apiClient = {
   },
 
   async getBundle(id: string, options: ApiRequestOptions = {}): Promise<BundleDocument> {
-    const document = await requestJson<BundleDocument>(`bundles/${encodeURIComponent(id)}`, options);
+    const document = (await clientData(() => publicClient.getBundle({ path: { id } }))) as unknown as BundleDocument;
     await verifyDigest(document.bundle, document.bundleSha256, "compiled bundle");
     await verifyDigest(canonicalJson(document.manifestEntry), document.manifestSha256, "bundle manifest");
     if (document.manifestEntry.bundleSha256 !== document.bundleSha256) {
@@ -522,36 +593,31 @@ export const apiClient = {
   loadDesmosScript,
 
   async getDesmosScript(kind: DesmosKind, options: ApiRequestOptions = {}) {
-    const document = await requestJson<{
+    const document = await clientData(() => publicClient.getDesmosScript({ path: { kind } }));
+    if (document.kind !== kind) throw new Error("The Backend returned the wrong Desmos script variant.");
+    await verifyDigest(document.script, document.scriptSha256, "Desmos script");
+    return document as unknown as {
       kind: DesmosKind;
       apiVersion: string;
       scriptSha256: string;
       script: string;
-    }>(`desmos/${kind}`, options);
-    if (document.kind !== kind) throw new Error("The Backend returned the wrong Desmos script variant.");
-    await verifyDigest(document.script, document.scriptSha256, "Desmos script");
-    return document;
+    };
   },
 
   getHealth(options: ApiRequestOptions = {}) {
     return requestJson<{ status: "ok"; checkedAt: string }>("health", options);
   },
 
-  getVersion(options: ApiRequestOptions = {}) {
-    return requestJson<{
+  async getVersion(options: ApiRequestOptions = {}) {
+    return (await clientData(() => publicClient.getVersion())) as unknown as {
       apiVersion: "1";
       minimumClientVersion: string;
       serverVersion: string;
-    }>("version", options);
+    };
   },
 
-  postAiChat(input: AiChatRequest, options: ApiRequestOptions = {}) {
-    return requestJson<AiChatResponse>("ai/chat", {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: jsonBody(input),
-    });
+  async postAiChat(input: AiChatRequest, options: ApiRequestOptions = {}) {
+    return (await clientData(() => authenticatedClient(options.accessToken).postAiChat({ body: input }))) as AiChatResponse;
   },
 
   getChatMessages(room: "global", after: number | null, options: ApiRequestOptions = {}) {
@@ -559,39 +625,25 @@ export const apiClient = {
     return requestJson<{ messages: PublicChatMessage[] }>(`chat/${room}/messages${query}`, options);
   },
 
-  postChatMessage(room: "global", text: string, accessToken: string) {
-    return requestJson<{ message: PublicChatMessage }>(`chat/${room}/messages`, {
-      method: "POST",
-      accessToken,
-      headers: { "Content-Type": "application/json" },
-      body: jsonBody({ text }),
-    });
+  async postChatMessage(room: "global", text: string, accessToken: string) {
+    return (await clientData(() =>
+      authenticatedClient(accessToken).postChatMessage({ path: { room }, body: { text } }),
+    )) as { message: PublicChatMessage };
   },
 
   async checkAuthRateLimit(action: AuthRateLimitAction): Promise<void> {
-    await request("auth/rate-limit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: jsonBody({ action }),
-    });
+    await clientData(() => publicClient.postAuthRateLimit({ body: { action } }));
   },
 
-  patchMyProfile(input: { accountId?: string; userName?: string }, accessToken: string) {
-    return requestJson<{ accountId: string; userName: string }>("me/profile", {
-      method: "PATCH",
-      accessToken,
-      headers: { "Content-Type": "application/json" },
-      body: jsonBody(input),
-    });
+  async patchMyProfile(input: { accountId?: string; userName?: string }, accessToken: string) {
+    return (await clientData(() => authenticatedClient(accessToken).patchMyProfile({ body: input }))) as {
+      accountId: string;
+      userName: string;
+    };
   },
 
-  postMySession(sessionId: string, accessToken: string) {
-    return requestJson<BoundAccountSession>("me/session", {
-      method: "POST",
-      accessToken,
-      headers: { "Content-Type": "application/json" },
-      body: jsonBody({ sessionId }),
-    });
+  async postMySession(sessionId: string, accessToken: string) {
+    return (await clientData(() => authenticatedClient(accessToken).postMySession({ body: { sessionId } }))) as BoundAccountSession;
   },
 
   getMyAiUsage(accessToken: string) {
@@ -599,12 +651,7 @@ export const apiClient = {
   },
 
   async verifyMyEmailChange(captchaToken: string, accessToken: string) {
-    return requestJson<{ verified: true }>("me/email-change/verification", {
-      method: "POST",
-      accessToken,
-      headers: { "Content-Type": "application/json" },
-      body: jsonBody({ captchaToken }),
-    });
+    return (await clientData(() => authenticatedClient(accessToken).postMyEmailChangeVerification({ body: { captchaToken } }))) as { verified: true };
   },
 
   async getMyProgress(accessToken: string): Promise<ApiResponseWithEtag<UserProgress>> {
