@@ -646,6 +646,182 @@ export const apiClient = {
     return (await clientData(() => authenticatedClient(accessToken).postMySession({ body: { sessionId } }))) as BoundAccountSession;
   },
 
+  async postAuthLogin(input: { email: string; password: string }) {
+    return (await requestJson<{
+      access_token: string;
+      refresh_token: string | null;
+      user: { id: string; email: string };
+    }>("auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody(input),
+    })) as { access_token: string; refresh_token: string | null; user: { id: string; email: string } };
+  },
+
+  async postAuthSignup(input: { email: string; password: string; captchaToken: string }) {
+    return (await requestJson<{
+      access_token: string;
+      refresh_token: string | null;
+      user: { id: string; email: string };
+    }>("auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody(input),
+    })) as { access_token: string; refresh_token: string | null; user: { id: string; email: string } };
+  },
+
+  async postAuthRefresh(input: { refreshToken: string }) {
+    return (await requestJson<{
+      access_token: string;
+      refresh_token: string | null;
+      user: { id: string; email: string };
+    }>("auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody(input),
+    })) as { access_token: string; refresh_token: string | null; user: { id: string; email: string } };
+  },
+
+  async postAuthSignout(accessToken: string) {
+    await request("auth/signout", {
+      method: "POST",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody({}),
+    });
+  },
+
+  async getAuthMe(accessToken: string) {
+    return (await requestJson<{
+      id: string;
+      email: string | null;
+      user_metadata: Record<string, unknown> | null;
+      app_metadata: Record<string, unknown> | null;
+      needs_setup: boolean;
+    }>("auth/me", {
+      accessToken,
+      cache: "no-store",
+    })) as {
+      id: string;
+      email: string | null;
+      user_metadata: Record<string, unknown> | null;
+      app_metadata: Record<string, unknown> | null;
+      needs_setup: boolean;
+    };
+  },
+
+  async postAuthSetPassword(input: { password: string }, accessToken: string) {
+    return (await requestJson<{ ok: true; userId: string }>("auth/set-password", {
+      method: "POST",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody(input),
+    })) as { ok: true; userId: string };
+  },
+
+  async postAuthGithub(input: { code: string }, accessToken: string) {
+    return (await requestJson<{
+      access_token: string;
+      github_user_id: string;
+      github_username: string;
+    }>("auth/github", {
+      method: "POST",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody(input),
+    })) as {
+      access_token: string;
+      github_user_id: string;
+      github_username: string;
+    };
+  },
+
+  async getAuthCaptchaConfig() {
+    return (await requestJson<{ siteKey: string; isProduction: boolean }>("auth/captcha", {
+      cache: "no-store",
+    })) as { siteKey: string; isProduction: boolean };
+  },
+
+  async getGithubOAuthUrl(next: string, accessToken: string) {
+    return (await requestJson<{ url: string; state: string }>(`github/oauth/url?next=${encodeURIComponent(next)}`, {
+      accessToken,
+      cache: "no-store",
+    })) as { url: string; state: string };
+  },
+
+  async getGithubRepos(accessToken: string) {
+    return (await requestJson<{ repos: Array<{
+      repoFullName: string;
+      repoOwner: string;
+      repoName: string;
+      isEnabled: boolean;
+      addedAt: string;
+    }> }>("github/repos", { accessToken, cache: "no-store" })) as {
+      repos: Array<{
+        repoFullName: string;
+        repoOwner: string;
+        repoName: string;
+        isEnabled: boolean;
+        addedAt: string;
+      }>;
+    };
+  },
+
+  async postGithubRepos(
+    input: { repoFullName: string; repoOwner: string; repoName: string },
+    accessToken: string,
+  ) {
+    return (await requestJson<{ ok: true; repoFullName: string }>("github/repos", {
+      method: "POST",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody(input),
+    })) as { ok: true; repoFullName: string };
+  },
+
+  async deleteGithubRepo(owner: string, repo: string, accessToken: string) {
+    await request(`github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`, {
+      method: "DELETE",
+      accessToken,
+    });
+  },
+
+  async patchGithubRepo(
+    owner: string,
+    repo: string,
+    isEnabled: boolean,
+    accessToken: string,
+  ) {
+    return (await requestJson<{ ok: true }>(`github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`, {
+      method: "PATCH",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+      body: jsonBody({ isEnabled }),
+    })) as { ok: true };
+  },
+
+  async getGithubNotes(
+    owner: string,
+    repo: string,
+    path: string,
+    accessToken: string,
+  ) {
+    return (await requestJson<{
+      content: string;
+      sha: string;
+      size: number;
+      downloadUrl: string;
+    }>(`github/notes/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`, {
+      accessToken,
+      cache: "no-store",
+    })) as {
+      content: string;
+      sha: string;
+      size: number;
+      downloadUrl: string;
+    };
+  },
+
   getMyAiUsage(accessToken: string) {
     return requestJson<AiUsageSummary>("me/ai-usage", { accessToken, cache: "no-store" });
   },

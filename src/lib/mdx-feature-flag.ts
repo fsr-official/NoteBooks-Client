@@ -1,35 +1,84 @@
 import "server-only";
 
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+/**
+ * MDX rendering flags are owned by the Backend.
+ *
+ * The client reads them from `GET /api/v1/feature-flags` and
+ * `GET /api/v1/public-indexes/repositories`, so no Supabase credentials or
+ * feature-flag configuration live in the client bundle.
+ */
 
-let cached: { enabled: boolean; expiresAt: number } | null = null;
-let pending: Promise<boolean> | null = null;
+interface PublicFeatureFlags {
+  mdxEnabled: boolean;
+  mdxStyledRendering: boolean;
+  minimumClientVersion: string;
+}
+
+interface PublicRepositoryRecord {
+  owner: string;
+  repoName: string;
+  mdxStyledRendering: boolean;
+}
+
+interface PublicRepositoryIndex {
+  schemaVersion: 1;
+  entries: Record<string, PublicRepositoryRecord>;
+}
+
 const CACHE_TTL_MS = 15_000;
+const PUBLIC_CLIENT_ID = "site-public";
+
+let cachedFlags: { value: PublicFeatureFlags; expiresAt: number } | null = null;
+let pendingFlags: Promise<PublicFeatureFlags> | null = null;
+
 const repositoryCache = new Map<string, { enabled: boolean; expiresAt: number }>();
 const repositoryPending = new Map<string, Promise<boolean>>();
 
-export async function isMdxRenderingEnabled(): Promise<boolean> {
-  if (cached && cached.expiresAt > Date.now()) return cached.enabled;
-  if (pending) return pending;
+function backendBaseUrl(): string | null {
+  const value = process.env.NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL?.replace(/\/$/, "");
+  return value || null;
+}
 
-  pending = (async () => {
-    const { data, error } = await createSupabaseAdminClient()
-      .from("feature_flags")
-      .select("enabled")
-      .eq("flag_name", "mdx-rendering")
-      .maybeSingle();
-    if (error) throw new Error("Could not read the MDX rendering feature flag", { cause: error });
-    if (!data || typeof data.enabled !== "boolean") {
-      throw new Error("The mdx-rendering Supabase feature flag is missing or invalid");
+async function backendGet<T>(path: string): Promise<T> {
+  const baseUrl = backendBaseUrl();
+  if (!baseUrl) throw new Error("The Backend API base URL is not configured.");
+  const response = await fetch(`${baseUrl}${path}`, {
+    headers: {
+      Accept: "application/json",
+      "X-Client-ID": PUBLIC_CLIENT_ID,
+    },
+    signal: AbortSignal.timeout(15_000),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`The Backend returned HTTP ${response.status} for ${path}.`);
+  }
+  return await response.json() as T;
+}
+
+function isFeatureFlags(value: unknown): value is PublicFeatureFlags {
+  return typeof value === "object"
+    && value !== null
+    && typeof (value as PublicFeatureFlags).mdxEnabled === "boolean"
+    && typeof (value as PublicFeatureFlags).mdxStyledRendering === "boolean";
+}
+
+export async function isMdxRenderingEnabled(): Promise<boolean> {
+  if (cachedFlags && cachedFlags.expiresAt > Date.now()) return cachedFlags.value.mdxEnabled;
+  if (pendingFlags) return (await pendingFlags).mdxEnabled;
+
+  pendingFlags = backendGet<unknown>("/feature-flags").then((value) => {
+    if (!isFeatureFlags(value)) {
+      throw new Error("The Backend returned invalid feature flags.");
     }
-    cached = { enabled: data.enabled, expiresAt: Date.now() + CACHE_TTL_MS };
-    return data.enabled;
-  })();
+    cachedFlags = { value, expiresAt: Date.now() + CACHE_TTL_MS };
+    return value;
+  });
 
   try {
-    return await pending;
+    return (await pendingFlags).mdxEnabled;
   } finally {
-    pending = null;
+    pendingFlags = null;
   }
 }
 
@@ -44,20 +93,12 @@ export async function isRepositoryMdxRenderingEnabled(
   if (pendingRepository) return pendingRepository;
 
   const request = (async () => {
-    const { data, error } = await createSupabaseAdminClient()
-      .from("repository_entries")
-      .select("mdx_styled_rendering")
-      .eq("record_type", "repository")
-      .eq("repo_owner", owner)
-      .eq("repo_name", repository)
-      .maybeSingle();
-    if (error) throw new Error("Could not read the repository MDX rendering setting", { cause: error });
-    if (!data) return false;
-    if (typeof data.mdx_styled_rendering !== "boolean") {
-      throw new Error("The repository MDX rendering setting is missing or invalid");
-    }
-    repositoryCache.set(key, { enabled: data.mdx_styled_rendering, expiresAt: Date.now() + CACHE_TTL_MS });
-    return data.mdx_styled_rendering;
+    const index = await backendGet<PublicRepositoryIndex>("/public-indexes/repositories");
+    const entry = index?.entries?.[key]
+      ?? index?.entries?.[`${owner}/${repository}`];
+    const enabled = entry?.mdxStyledRendering === true;
+    repositoryCache.set(key, { enabled, expiresAt: Date.now() + CACHE_TTL_MS });
+    return enabled;
   })();
 
   repositoryPending.set(key, request);
