@@ -137,16 +137,16 @@ export type {
   PageViewRequest,
   // Client envelope
   ApiResponse,
-} from "./types.js";
+} from "./types";
 
 export type {
   NotebooksClientOptions,
   NotebooksClient,
-} from "./client.js";
+} from "./client";
 
 export {
   NotebooksApiError,
   createNotebooksClient,
   resolveBaseUrl,
   isSemVer,
-} from "./client.js";
+} from "./client";

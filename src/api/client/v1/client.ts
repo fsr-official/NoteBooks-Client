@@ -62,7 +62,7 @@ import type {
   UserProgress,
   UserSettings,
   ApiResponse,
-} from "./types.js";
+} from "./types";
 
 export interface NotebooksClientOptions {
   /** Base URL of the /api/v1 service, e.g. "https://api.notebooks.example.com/api/v1". */
@@ -107,7 +107,7 @@ function parseEnvelope(body: unknown): APIError | null {
   if (body && typeof body === "object" && "error" in body) {
     const error = (body as { error?: unknown }).error;
     if (error && typeof error === "object" && "code" in error && "message" in error) {
-      return error as import("./types.js").APIError;
+      return error as import("./types").APIError;
     }
   }
   return null;
