@@ -12,9 +12,32 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: NoteBooks-Client
     steps:
-      - name: Check out repository
+      # The client depends on two sibling repos via relative paths
+      # (file:../NoteBooks-Local/... in package.json and a pnpm workspace
+      # entry ../NoteBooks-Calculator), so they must be checked out as
+      # siblings of this repo.
+      - name: Check out client
         uses: actions/checkout@v4
+        with:
+          path: NoteBooks-Client
+
+      - name: Check out NoteBooks-Local (monolithic-notes parser)
+        uses: actions/checkout@v4
+        with:
+          repository: fsr-official/NoteBooks-Local
+          ref: 4abac6d57f0f23c74e71b431913b5439e3c51e94
+          path: NoteBooks-Local
+
+      - name: Check out NoteBooks-Calculator
+        uses: actions/checkout@v4
+        with:
+          repository: fsr-official/NoteBooks-Calculator
+          ref: 207917f3979c4c56b815c4ce3fe15b98a0fb6e04
+          path: NoteBooks-Calculator
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -26,6 +49,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: NoteBooks-Client/pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
