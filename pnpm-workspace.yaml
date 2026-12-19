@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
+  core-js: false
 
 packages:
   - "../NoteBooks-Calculator"
