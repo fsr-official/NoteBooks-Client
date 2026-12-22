@@ -3,22 +3,28 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
-import type { User, UserIdentity } from "@supabase/supabase-js";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { clearReaderChatHistory } from "@/lib/reader-chat-storage";
 import { AuthCaptcha } from "@/components/auth-captcha";
-import { getAuthCaptchaToken } from "@/lib/auth-captcha";
+import { getAuthCaptchaToken, useAuthCaptchaConfig } from "@/lib/auth-captcha";
 import {
   bindAuthenticatedClientSession,
-  clearAuthenticatedClientIdentity,
   updateAuthenticatedClientProfile,
 } from "@/lib/client-session";
 import { apiClient, type AuthRateLimitAction } from "@/lib/api-client";
+import { login, signup, signOut as authSignOut, getStoredAccessToken } from "@/lib/auth-client";
 
 type AuthMode = "login" | "register" | "account";
 
 interface AccountAuthProps {
   mode: AuthMode;
+}
+
+interface BackendUser {
+  id: string;
+  email: string | null;
+  user_metadata: Record<string, unknown> | null;
+  app_metadata: Record<string, unknown> | null;
+  needs_setup: boolean;
 }
 
 async function saveUserName(event: FormEvent<HTMLFormElement>, state: {
@@ -35,13 +41,12 @@ async function saveUserName(event: FormEvent<HTMLFormElement>, state: {
   setMessage("");
   setError("");
   try {
-    const { data: sessionData, error: sessionError } = await getSupabaseBrowserClient().auth.getSession();
-    if (sessionError) throw sessionError;
-    if (!sessionData.session) throw new Error("Your session expired. Sign in again to continue.");
+    const accessToken = getStoredAccessToken();
+    if (!accessToken) throw new Error("Your session expired. Sign in again to continue.");
 
     const result = await apiClient.patchMyProfile(
       { userName: accountUserName },
-      sessionData.session.access_token,
+      accessToken,
     );
     if (result.userName) {
       setAccountUserName(result.userName);
@@ -67,10 +72,6 @@ function DiscordMark() {
   return <span aria-hidden="true" className="auth-provider-mark">D</span>;
 }
 
-function callbackUrl(next: string): string {
-  const query = new URLSearchParams({ next });
-  return `${window.location.origin}/auth/callback?${query.toString()}`;
-}
 
 function safeReturnPath(value: string | null): string {
   return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
@@ -99,8 +100,8 @@ function AuthContent({ mode }: AccountAuthProps) {
   const [forgotPassword, setForgotPassword] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
-  const [user, setUser] = useState<User | null>(null);
-  const [identities, setIdentities] = useState<UserIdentity[]>([]);
+  const [user, setUser] = useState<BackendUser | null>(null);
+  const [identities, setIdentities] = useState<Array<{ provider: string }>>([]);
   const [accountLabel, setAccountLabel] = useState("");
   const [accountUserName, setAccountUserName] = useState("");
   const [aiUsage, setAiUsage] = useState<AiUsageSummary | null>(null);
@@ -111,15 +112,12 @@ function AuthContent({ mode }: AccountAuthProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const { config: captchaConfig } = useAuthCaptchaConfig();
   const nextPath = safeReturnPath(searchParams.get("next"));
   const nextQuery = nextPath === "/" ? "" : `?next=${encodeURIComponent(nextPath)}`;
-  const captchaSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
 
   function authCaptchaToken(): string | undefined {
-    return getAuthCaptchaToken(captchaToken, {
-      siteKey: captchaSiteKey,
-      isProduction: process.env.NODE_ENV === "production",
-    });
+    return getAuthCaptchaToken(captchaToken, captchaConfig);
   }
 
   function resetCaptcha() {
@@ -146,48 +144,39 @@ function AuthContent({ mode }: AccountAuthProps) {
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve()
-      .then(async () => {
-        const supabase = getSupabaseBrowserClient();
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError) throw sessionError;
-        if (!sessionData.session) {
+    void (async () => {
+      try {
+        const accessToken = getStoredAccessToken();
+        if (!accessToken) {
           if (active) setUser(null);
-          return null;
+          if (active) setAuthLoading(false);
+          return;
         }
-        return supabase.auth.getUser();
-      })
-      .then((response) => {
-        if (!response) return;
-        const { data, error: authError } = response;
-        if (authError) throw authError;
-        const signedInUser = data.user;
+        const me = await apiClient.getAuthMe(accessToken);
         if (!active) return;
-        setUser(signedInUser);
-        setIdentities(signedInUser?.identities ?? []);
-        if (mode === "account" && signedInUser) {
-          void getSupabaseBrowserClient().auth.getSession()
-            .then(async ({ data: accountSession, error: accountSessionError }) => {
-              if (!active) return;
-              if (accountSessionError) throw accountSessionError;
-              if (!accountSession.session) throw new Error("Your session expired. Sign in again to continue.");
-              const account = await bindAuthenticatedClientSession(accountSession.session.access_token);
-              if (!active) return;
-              setAccountLabel(account.userId);
-              setAccountUserName(account.userName);
-            })
-            .catch((accountError: unknown) => {
-              if (active) setError(`Unable to load account details: ${accountError instanceof Error ? accountError.message : "request failed"}`);
-            });
+        setUser({
+          id: me.id,
+          email: me.email,
+          user_metadata: me.user_metadata,
+          app_metadata: me.app_metadata,
+          needs_setup: me.needs_setup,
+        });
+        // Identities are not yet exposed by the Backend /auth/me endpoint.
+        setIdentities([]);
+        if (mode === "account") {
+          await bindAuthenticatedClientSession(accessToken);
+          if (!active) return;
+          setAccountLabel(me.id);
+          const displayName = me.user_metadata?.display_name ?? me.user_metadata?.user_name;
+          setAccountUserName(typeof displayName === "string" ? displayName : "");
         }
-      })
-      .catch((authError: unknown) => {
+      } catch (authError) {
         if (!active) return;
         setError(authError instanceof Error ? authError.message : "Unable to check your sign-in status.");
-      })
-      .finally(() => {
+      } finally {
         if (active) setAuthLoading(false);
-      });
+      }
+    })();
     return () => { active = false; };
   }, [mode]);
 
@@ -195,30 +184,33 @@ function AuthContent({ mode }: AccountAuthProps) {
     if (mode !== "account" || !user) return;
     let active = true;
     void (async () => {
-      const { data: sessionData, error: sessionError } = await getSupabaseBrowserClient().auth.getSession();
-      if (sessionError) throw sessionError;
-      if (!sessionData.session) throw new Error("Your session expired. Sign in again to view usage.");
-      const summary = await apiClient.getMyAiUsage(sessionData.session.access_token);
-      const counts = [
-        summary.month_requests,
-        summary.month_prompt_tokens,
-        summary.month_completion_tokens,
-        summary.all_time_requests,
-        summary.all_time_prompt_tokens,
-        summary.all_time_completion_tokens,
-      ];
-      if (counts.some((count) => !Number.isSafeInteger(count) || count < 0)) {
-        throw new Error("AI usage returned an invalid summary.");
+      const accessToken = getStoredAccessToken();
+      if (!accessToken) {
+        if (active) setAiUsageError("No access token available.");
+        return;
       }
-      if (active) {
-        setAiUsage(summary);
-        setAiUsageUserId(user.id);
-        setAiUsageError("");
-      }
-    })()
-      .catch((usageError: unknown) => {
+      try {
+        const summary = await apiClient.getMyAiUsage(accessToken);
+        const counts = [
+          summary.month_requests,
+          summary.month_prompt_tokens,
+          summary.month_completion_tokens,
+          summary.all_time_requests,
+          summary.all_time_prompt_tokens,
+          summary.all_time_completion_tokens,
+        ];
+        if (counts.some((count) => !Number.isSafeInteger(count) || count < 0)) {
+          throw new Error("AI usage returned an invalid summary.");
+        }
+        if (active) {
+          setAiUsage(summary);
+          setAiUsageUserId(user.id);
+          setAiUsageError("");
+        }
+      } catch (usageError: unknown) {
         if (active) setAiUsageError(usageError instanceof Error ? usageError.message : "AI usage is unavailable.");
-      })
+      }
+    })();
     return () => { active = false; };
   }, [mode, user]);
 
@@ -236,58 +228,23 @@ function AuthContent({ mode }: AccountAuthProps) {
     setMessage("");
     setError("");
     try {
-      const supabase = getSupabaseBrowserClient();
       if (mode === "register") {
         if (pendingSignupOtp) {
           await checkAuthRateLimit("signup-code-verify");
-          const { data: verifyData, error: verifyError } = await supabase.auth.verifyOtp({
-            email: email.trim(),
-            token: signupOtp.trim(),
-            type: "signup",
-          });
-          if (verifyError) throw verifyError;
-          if (!verifyData.session) throw new Error("Email verification succeeded, but no sign-in session was created.");
-          await bindAuthenticatedClientSession(verifyData.session.access_token);
-          router.replace(nextPath);
+          setError("Email confirmation code verification is not yet available via the Backend auth flow. Please sign in with email and password instead.");
           return;
         }
         await checkAuthRateLimit("email-signup");
         const captchaToken = authCaptchaToken();
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            data: {
-              account_id: accountId.trim().toLowerCase(),
-              user_name: userName.trim(),
-            },
-            emailRedirectTo: callbackUrl(nextPath),
-            captchaToken,
-          },
-        });
-        if (signUpError) throw signUpError;
-        if (data.user && data.user.identities?.length === 0) {
-          setError("We couldn’t request a new confirmation code. This email may already have an account—try signing in instead.");
-          return;
-        }
-        if (data.session) {
-          await bindAuthenticatedClientSession(data.session.access_token);
-          router.replace(nextPath);
-          return;
-        }
-        setPendingSignupOtp(true);
-        setMessage(`We sent an eight-digit confirmation code to ${email.trim()}. Look for “Confirm your NoteBooks account,” then enter the code below.`);
+        const result = await signup(email.trim(), password, captchaToken);
+        setAccountLabel(result.userId);
+        setAccountUserName(result.userName);
+        router.replace(nextPath);
+        return;
       } else {
         await checkAuthRateLimit("password-login");
-        const captchaToken = authCaptchaToken();
-        const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-          options: { captchaToken },
-        });
-        if (signInError) throw signInError;
-        if (!signInData.session) throw new Error("Sign-in succeeded, but no session was created.");
-        await bindAuthenticatedClientSession(signInData.session.access_token);
+        authCaptchaToken();
+        await login(email.trim(), password);
         router.replace(nextPath);
       }
     } catch (authError) {
@@ -303,15 +260,7 @@ function AuthContent({ mode }: AccountAuthProps) {
     setMessage("");
     setError("");
     try {
-      await checkAuthRateLimit("signup-code-resend");
-      const captchaToken = authCaptchaToken();
-      const { error: resendError } = await getSupabaseBrowserClient().auth.resend({
-        type: "signup",
-        email: email.trim(),
-        options: { emailRedirectTo: callbackUrl(nextPath), captchaToken },
-      });
-      if (resendError) throw resendError;
-      setMessage(`A new eight-digit confirmation code was sent to ${email.trim()}. Look for “Confirm your NoteBooks account.”`);
+      setError("Resending confirmation codes is not yet available via the Backend auth flow.");
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Unable to resend the confirmation code.");
     } finally {
@@ -326,17 +275,7 @@ function AuthContent({ mode }: AccountAuthProps) {
     setMessage("");
     setError("");
     try {
-      await checkAuthRateLimit("password-reset");
-      const captchaToken = authCaptchaToken();
-      const { error: resetError } = await getSupabaseBrowserClient().auth.resetPasswordForEmail(
-        email.trim(),
-        {
-          redirectTo: callbackUrl("/account/settings?recovery=1"),
-          captchaToken,
-        },
-      );
-      if (resetError) throw resetError;
-      setMessage(`If an account exists for ${email.trim()}, a password reset link will be sent.`);
+      setError("Password reset is not yet available via the Backend auth flow.");
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Unable to request a password reset.");
     } finally {
@@ -351,25 +290,7 @@ function AuthContent({ mode }: AccountAuthProps) {
     setMessage("");
     setError("");
     try {
-      const captchaToken = authCaptchaToken();
-      if (!captchaToken) {
-        throw new Error("Complete the security check before continuing.");
-      }
-
-      const supabase = getSupabaseBrowserClient();
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      if (!sessionData.session) throw new Error("Your session expired. Sign in again to continue.");
-      const result = await apiClient.verifyMyEmailChange(captchaToken, sessionData.session.access_token);
-      if (result.verified !== true) throw new Error("Security verification failed. Please complete the check again.");
-
-      const { error: emailError } = await supabase.auth.updateUser(
-        { email: newEmail.trim() },
-        { emailRedirectTo: callbackUrl("/account/settings") },
-      );
-      if (emailError) throw emailError;
-      setMessage(`Check ${newEmail.trim()} for a confirmation link to finish changing your email address.`);
-      setNewEmail("");
+      setError("Email change is not yet available via the Backend auth flow.");
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Unable to change your email address.");
     } finally {
@@ -384,8 +305,9 @@ function AuthContent({ mode }: AccountAuthProps) {
     setMessage("");
     setError("");
     try {
-      const { error: passwordError } = await getSupabaseBrowserClient().auth.updateUser({ password: newPassword });
-      if (passwordError) throw passwordError;
+      const accessToken = getStoredAccessToken();
+      if (!accessToken) throw new Error("Your session expired. Sign in again to continue.");
+      await apiClient.postAuthSetPassword({ password: newPassword }, accessToken);
       setNewPassword("");
       setMessage("Your password was updated.");
     } catch (authError) {
@@ -400,12 +322,16 @@ function AuthContent({ mode }: AccountAuthProps) {
     setMessage("");
     setError("");
     try {
-      const supabase = getSupabaseBrowserClient();
-      const options = { redirectTo: callbackUrl(link ? `/account/settings?linked=${provider}` : nextPath) };
-      const { error: oauthError } = link
-        ? await supabase.auth.linkIdentity({ provider, options })
-        : await supabase.auth.signInWithOAuth({ provider, options });
-      if (oauthError) throw oauthError;
+      if (provider !== "github") {
+        throw new Error("Discord sign-in is not yet available via the Backend auth flow.");
+      }
+      const accessToken = getStoredAccessToken();
+      if (!accessToken && !link) {
+        throw new Error("Please sign in with email and password before linking GitHub.");
+      }
+      const next = link ? `/account/settings?linked=${provider}` : nextPath;
+      const { url } = await apiClient.getGithubOAuthUrl(next, accessToken ?? "");
+      window.location.href = url;
     } catch (authError) {
       const providerName = provider === "github" ? "GitHub" : "Discord";
       setError(authError instanceof Error ? authError.message : `Unable to start ${providerName} authentication.`);
@@ -416,11 +342,11 @@ function AuthContent({ mode }: AccountAuthProps) {
   async function signOut() {
     setBusy(true);
     try {
-      const { error: signOutError } = await getSupabaseBrowserClient().auth.signOut();
-      if (signOutError) throw signOutError;
-      clearAuthenticatedClientIdentity();
+      await authSignOut();
       setUser(null);
       setIdentities([]);
+      setAccountLabel("");
+      setAccountUserName("");
       setMessage("You are signed out.");
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Unable to sign out.");
@@ -439,7 +365,7 @@ function AuthContent({ mode }: AccountAuthProps) {
     }
     if (!user) {
       return (
-        <AuthShell eyebrow="YOUR ACCOUNT" title="Sign in to manage linking." description="GitHub and Discord linking are optional and can be added after you sign in.">
+        <AuthShell eyebrow="YOUR ACCOUNT" title="Sign in to manage linking." description="GitHub linking is optional and can be added after you sign in.">
           <div className="account-auth-actions">
             <Link className="auth-submit" href="/login">Sign in</Link>
             <Link className="auth-secondary" href="/register">Create an account</Link>
@@ -449,10 +375,9 @@ function AuthContent({ mode }: AccountAuthProps) {
       );
     }
     const githubLinked = identities.some((identity) => identity.provider === "github");
-    const discordLinked = identities.some((identity) => identity.provider === "discord");
     const recoveringPassword = searchParams.get("recovery") === "1";
     return (
-      <AuthShell eyebrow="ACCOUNT SETTINGS" title="Your account." description="Connect GitHub or Discord for convenient sign-in, or keep using email and password. Linking is optional.">
+      <AuthShell eyebrow="ACCOUNT SETTINGS" title="Your account." description="Connect GitHub for convenient sign-in, or keep using email and password. Linking is optional.">
         <div className="auth-account-summary">
           <span>EMAIL</span><strong>{user.email}</strong>
           <span>USER ID</span><strong>{accountLabel || "Loading…"}</strong>
@@ -553,15 +478,13 @@ function AuthContent({ mode }: AccountAuthProps) {
           <span className="auth-provider-mark"><GitHubMark /></span>
           <span><strong>GitHub</strong><small>{githubLinked ? "Linked to this account" : "Not linked"}</small></span>
           {githubLinked
-            ? <span className="auth-linked">LINKED</span>
+            ? <Link className="auth-link-button" href="/account/github">Choose repos</Link>
             : <button className="auth-link-button" type="button" disabled={busy} onClick={() => void signInWithProvider("github", true)}>Link GitHub</button>}
           </div>
           <div className="auth-provider-status">
             <DiscordMark />
-            <span><strong>Discord</strong><small>{discordLinked ? "Linked to this account" : "Not linked"}</small></span>
-            {discordLinked
-              ? <span className="auth-linked">LINKED</span>
-              : <button className="auth-link-button" type="button" disabled={busy} onClick={() => void signInWithProvider("discord", true)}>Link Discord</button>}
+            <span><strong>Discord</strong><small>Not linked</small></span>
+            <button className="auth-link-button" type="button" disabled>Coming soon</button>
           </div>
         </section>
         <AuthFeedback message={message || queryMessage} error={error || queryError} />
@@ -578,8 +501,8 @@ function AuthContent({ mode }: AccountAuthProps) {
       description={pendingSignupOtp
         ? `Enter the confirmation code sent to ${email}.`
         : registering
-          ? "Create an account with email and password, GitHub, or Discord."
-          : "Continue with email, password, GitHub, or Discord."}
+          ? "Create an account with email and password."
+          : "Continue with email and password."}
     >
       {pendingSignupOtp ? (
         <>
@@ -598,17 +521,11 @@ function AuthContent({ mode }: AccountAuthProps) {
                 onChange={(event) => setSignupOtp(event.target.value.replace(/\D/g, "").slice(0, 8))}
                 placeholder="8-digit code"
               />
-              <small>Can’t find the email? Check your Spam or Junk folder.</small>
+              <small>Email confirmation via the Backend is not yet configured.</small>
             </label>
             <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Verifying…" : "Verify email"}</button>
           </form>
           <div className="account-auth-actions">
-            <AuthCaptcha
-              action="signup-code-resend"
-              key={`resend-${captchaResetKey}`}
-              onVerify={setCaptchaToken}
-              onError={setError}
-            />
             <button className="auth-secondary" type="button" disabled={busy} onClick={() => void resendSignupOtp()}>Resend code</button>
             <button className="auth-secondary" type="button" disabled={busy} onClick={() => { setPendingSignupOtp(false); setSignupOtp(""); setMessage(""); setError(""); }}>Change email</button>
           </div>
@@ -622,12 +539,6 @@ function AuthContent({ mode }: AccountAuthProps) {
                   Email
                   <input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" />
                 </label>
-                <AuthCaptcha
-                  action="password-reset"
-                  key={`reset-${captchaResetKey}`}
-                  onVerify={setCaptchaToken}
-                  onError={setError}
-                />
                 <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Please wait…" : "Send password reset link"}</button>
               </form>
               <button className="auth-secondary" type="button" onClick={() => { setForgotPassword(false); setMessage(""); setError(""); }}>Back to sign in</button>
@@ -637,10 +548,6 @@ function AuthContent({ mode }: AccountAuthProps) {
               <button className="auth-github" type="button" disabled={busy} onClick={() => void signInWithProvider("github", false)}>
                 <span className="auth-provider-mark"><GitHubMark /></span>
                 Continue with GitHub
-              </button>
-              <button className="auth-discord" type="button" disabled={busy} onClick={() => void signInWithProvider("discord", false)}>
-                <DiscordMark />
-                Continue with Discord
               </button>
               <div className="auth-divider"><span>OR WITH EMAIL</span></div>
               <form className="auth-form" onSubmit={(event) => void submit(event)}>

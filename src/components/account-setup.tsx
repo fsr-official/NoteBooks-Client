@@ -3,12 +3,9 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
-import {
-  bindAuthenticatedClientSession,
-  updateAuthenticatedClientProfile,
-} from "@/lib/client-session";
+import { updateAuthenticatedClientProfile } from "@/lib/client-session";
 import { apiClient } from "@/lib/api-client";
+import { getStoredAccessToken } from "@/lib/auth-client";
 
 function safeReturnPath(value: string | null): string {
   return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
@@ -35,26 +32,24 @@ function AccountSetupContent() {
     let active = true;
     void (async () => {
       try {
-        const supabase = getSupabaseBrowserClient();
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError) throw sessionError;
-        if (!sessionData.session) {
+        const accessToken = getStoredAccessToken();
+        if (!accessToken) {
           router.replace(`/login?next=${encodeURIComponent("/account/setup")}`);
           return;
         }
-        const account = await bindAuthenticatedClientSession(sessionData.session.access_token);
+        const me = await apiClient.getAuthMe(accessToken);
         if (!active) return;
-        if (!isGeneratedAccountId(account.userId)) {
+        if (!me.needs_setup && !isGeneratedAccountId(me.id)) {
           router.replace(nextPath);
           return;
         }
-        const githubUsername = account.githubUsername ?? "";
+        const githubUsername = (me.user_metadata?.github_username as string | undefined) ?? "";
         const normalizedSuggestion = (suggestedId || githubUsername).trim().toLowerCase();
         const validSuggestion = /^[a-z0-9][a-z0-9_-]{2,31}$/.test(normalizedSuggestion)
           ? normalizedSuggestion
           : "";
-        setAccountId(isGeneratedAccountId(account.userId) ? validSuggestion : account.userId);
-        setUserName(isGeneratedAccountId(account.userId) ? githubUsername || account.userName : account.userName);
+        setAccountId(isGeneratedAccountId(me.id) ? validSuggestion : me.id);
+        setUserName(isGeneratedAccountId(me.id) ? githubUsername || me.id : me.id);
       } catch (setupError) {
         if (active) {
           setError(setupError instanceof Error ? setupError.message : "Unable to load your account.");
@@ -72,20 +67,14 @@ function AccountSetupContent() {
     setError("");
     setMessage("");
     try {
-      const supabase = getSupabaseBrowserClient();
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      if (!sessionData.session) throw new Error("Your session expired. Sign in again to continue.");
+      const accessToken = getStoredAccessToken();
+      if (!accessToken) throw new Error("Your session expired. Sign in again to continue.");
 
-      const result = await apiClient.patchMyProfile({ accountId, userName }, sessionData.session.access_token);
+      const result = await apiClient.patchMyProfile({ accountId, userName }, accessToken);
       updateAuthenticatedClientProfile(result.accountId, result.userName);
 
       if (password) {
-        const { error: passwordError } = await supabase.auth.updateUser({ password });
-        if (passwordError) {
-          setAccountId(result.accountId ?? accountId);
-          throw new Error(`Account details saved, but the password could not be set: ${passwordError.message}`);
-        }
+        await apiClient.postAuthSetPassword({ password }, accessToken);
       }
       router.replace(nextPath);
     } catch (setupError) {

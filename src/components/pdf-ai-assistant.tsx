@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { AI_TIERS, isAiTier, type AiTier } from "@/lib/ai-tiers";
 import { renderChatMarkdown } from "@/lib/markdown/chat";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { getStoredAccessToken } from "@/lib/auth-client";
 import { apiClient } from "@/lib/api-client";
 
 type PdfChatMessage = {
@@ -160,9 +160,8 @@ export function PdfAiAssistant({
         console.error("Could not save the AI chat visitor ID", error);
       }
 
-      const { data: sessionData, error: sessionError } = await getSupabaseBrowserClient().auth.getSession();
-      if (sessionError) throw sessionError;
-      if (tier !== "low" && !sessionData.session) {
+      const accessToken = getStoredAccessToken();
+      if (tier !== "low" && !accessToken) {
         throw new Error("Sign in to use Medium, High, or Extra AI effort. Low is available without an account.");
       }
 
@@ -188,7 +187,7 @@ export function PdfAiAssistant({
           noteTitle: `${fileName} (PDF)`,
           visitorId,
           webSearch,
-        }, sessionData.session ? { accessToken: sessionData.session.access_token } : {});
+        }, accessToken ? { accessToken } : {});
       const answer = result.answer;
       const model = result.model;
       if (!answer || !/^[A-Za-z0-9._/-]{1,100}$/.test(model)) {

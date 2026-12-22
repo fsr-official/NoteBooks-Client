@@ -8,7 +8,6 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState, 
 import { compareExplorerFiles, getFileTypeBadge, listDirectoryEntries } from "@/lib/file-explorer";
 import { STREAMS, type LibraryId } from "@/lib/library-streams";
 import { readerHref } from "@/lib/reader-navigation";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   apiClient,
   type PublicFileLookup,
@@ -22,7 +21,7 @@ import {
 } from "@/lib/client-session";
 import { COLOR_TOKENS, isThemePreset, type ThemePreset } from "@/lib/theme-tokens";
 import { applyThemeTokens } from "@/lib/theme-preferences";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { getStoredAccessToken } from "@/lib/auth-client";
 import { SiteNavigation } from "@/components/site-navigation";
 import { StreamIconGlyph } from "@/components/stream-icon-glyph";
 
@@ -320,59 +319,40 @@ export function NotebookWorkspace({ initialStream }: { initialStream: string }) 
 
   useEffect(() => {
     let active = true;
-    let bindingInProgress = false;
-    let supabase: SupabaseClient;
-    try {
-      supabase = getSupabaseBrowserClient();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Authentication is not configured.";
-      console.error("Supabase authentication is unavailable", error);
-      window.setTimeout(() => {
-        if (active) setAuthBindingError(message);
-      }, 0);
-      return () => { active = false; };
-    }
-    const bindSession = async (accessToken: string, authUserId: string) => {
-      const current = parseSession(getSessionSnapshot());
-      if (current?.identity?.authUserId === authUserId || bindingInProgress) return;
-      bindingInProgress = true;
-      try {
-        await bindAuthenticatedClientSession(accessToken);
-        if (active) setAuthBindingError("");
-      } catch (error) {
-        if (active) {
-          clearAuthenticatedClientIdentity();
-          setAuthBindingError(error instanceof Error ? error.message : "Unable to link this browser session to your account.");
-          console.error("Unable to bind the signed-in browser session", error);
-        }
-      } finally {
-        bindingInProgress = false;
-      }
-    };
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, authSession) => {
-      if (!authSession) {
+
+    const checkSession = async () => {
+      const accessToken = getStoredAccessToken();
+      if (!accessToken) {
         clearAuthenticatedClientIdentity();
-        setAuthBindingError("");
         return;
       }
-      void bindSession(authSession.access_token, authSession.user.id);
-    });
-    void supabase.auth.getSession()
-      .then(({ data, error }) => {
-        if (error) throw error;
-        if (data.session) return bindSession(data.session.access_token, data.session.user.id);
-        clearAuthenticatedClientIdentity();
-      })
-      .catch((error: unknown) => {
+      try {
+        await bindAuthenticatedClientSession(accessToken);
+      } catch (error) {
         if (active) {
           setAuthBindingError(error instanceof Error ? error.message : "Unable to check your sign-in status.");
           console.error("Unable to check the signed-in browser session", error);
         }
-      });
+      }
+    };
+
+    // Listen for storage events so sign-in/sign-out in another tab is reflected here.
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === "notebooks:v2:access-token" || event.key === "notebooks:v2:client-session") {
+        void checkSession();
+      }
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", handleStorage);
+    }
+
+    void checkSession();
 
     return () => {
       active = false;
-      subscription.unsubscribe();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("storage", handleStorage);
+      }
     };
   }, []);
 

@@ -658,7 +658,7 @@ export const apiClient = {
     })) as { access_token: string; refresh_token: string | null; user: { id: string; email: string } };
   },
 
-  async postAuthSignup(input: { email: string; password: string; captchaToken: string }) {
+  async postAuthSignup(input: { email: string; password: string; captchaToken?: string }) {
     return (await requestJson<{
       access_token: string;
       refresh_token: string | null;

@@ -22,7 +22,7 @@ export async function requireAdmin(request: Request): Promise<{
     return {
       account: null,
       response: NextResponse.json(
-        { error: "A valid Supabase access token is required" },
+        { error: "A valid access token is required" },
         { status: 401, headers: { "Cache-Control": "no-store" } },
       ),
     };
