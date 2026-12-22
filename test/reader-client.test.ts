@@ -86,6 +86,9 @@ describe("ReaderClient local source bridge", () => {
       notebooksDesktop: {
         chooseLocalNotes: vi.fn(),
         listLocalNotes: vi.fn(),
+        listLocalRoots: vi.fn().mockResolvedValue([]),
+        removeLocalRoot: vi.fn().mockResolvedValue(undefined),
+        listRemoteNotes: vi.fn().mockResolvedValue([]),
         readLocalNote,
       },
     });
@@ -144,6 +147,9 @@ describe("ReaderClient local source bridge", () => {
       notebooksDesktop: {
         chooseLocalNotes: vi.fn(),
         listLocalNotes: vi.fn(),
+        listLocalRoots: vi.fn().mockResolvedValue([]),
+        removeLocalRoot: vi.fn().mockResolvedValue(undefined),
+        listRemoteNotes: vi.fn().mockResolvedValue([]),
         readLocalNote: vi.fn().mockResolvedValue(response),
       },
     });

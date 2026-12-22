@@ -14,6 +14,9 @@ export interface NotebooksDesktopBridge {
   chooseLocalNotes(): Promise<void>;
   listLocalNotes(): Promise<DesktopLocalNote[]>;
   readLocalNote(id: string): Promise<DesktopLocalNoteContent>;
+  listLocalRoots(): Promise<Array<{ name: string; target: string }>>;
+  removeLocalRoot(name: string): Promise<void>;
+  listRemoteNotes(): Promise<Array<{ owner: string; repo: string; path: string }>>;
 }
 
 declare global {
@@ -32,6 +35,9 @@ export function getDesktopBridge(): NotebooksDesktopBridge | null {
     || typeof bridge.chooseLocalNotes !== "function"
     || typeof bridge.listLocalNotes !== "function"
     || typeof bridge.readLocalNote !== "function"
+    || typeof bridge.listLocalRoots !== "function"
+    || typeof bridge.removeLocalRoot !== "function"
+    || typeof bridge.listRemoteNotes !== "function"
   ) {
     return null;
   }
@@ -68,4 +74,14 @@ export function isDesktopLocalNoteContent(value: unknown): value is DesktopLocal
   return isDesktopLocalNote(value)
     && "content" in value
     && typeof value.content === "string";
+}
+
+export function isLocalRootEntry(value: unknown): value is { name: string; target: string } {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.name === "string"
+    && record.name.length > 0
+    && record.name.length <= 200
+    && typeof record.target === "string"
+    && record.target.length > 0;
 }

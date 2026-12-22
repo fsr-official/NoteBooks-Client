@@ -80,6 +80,7 @@ export default function HomePage() {
         </div>
         <div className={styles.studyActions}>
           <Link href="/local">Open local notes <span aria-hidden="true">↗</span></Link>
+          <Link href="/remote">Open remote notes <span aria-hidden="true">↗</span></Link>
           <Link href="/account">View your account <span aria-hidden="true">→</span></Link>
           <Link href="/register">Create an account <span aria-hidden="true">↗</span></Link>
         </div>

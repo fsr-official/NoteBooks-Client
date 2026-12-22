@@ -6,7 +6,7 @@ import { STREAMS, type LibraryId } from "@/lib/library-streams";
 import { LandingThemePicker } from "@/components/landing-theme-picker";
 import { StreamIconGlyph } from "@/components/stream-icon-glyph";
 
-type ActivePage = LibraryId | "home" | "account";
+type ActivePage = LibraryId | "home" | "account" | "local" | "remote";
 
 export function SiteNavigation({
   activePage,
@@ -53,6 +53,24 @@ export function SiteNavigation({
             </Link>
           );
         })}
+        <Link
+          aria-current={activePage === "local" ? "page" : undefined}
+          className={`nav-link ${activePage === "local" ? "active" : ""}`}
+          href="/local"
+          onClick={onNavigate}
+        >
+          <span className="nav-stream-icon nav-local-icon" aria-hidden="true">l</span>
+          <span>Local</span>
+        </Link>
+        <Link
+          aria-current={activePage === "remote" ? "page" : undefined}
+          className={`nav-link ${activePage === "remote" ? "active" : ""}`}
+          href="/remote"
+          onClick={onNavigate}
+        >
+          <span className="nav-stream-icon nav-remote-icon" aria-hidden="true">r</span>
+          <span>Remote</span>
+        </Link>
         {isHome && <LandingThemePicker />}
         <Link
           aria-current={activePage === "account" ? "page" : undefined}
