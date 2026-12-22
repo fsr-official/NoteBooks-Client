@@ -39,7 +39,8 @@ export function createQstashClient(): Client {
   const token = requiredEnv("QSTASH_TOKEN");
   return new Client({
     token,
-    baseUrl: process.env.QSTASH_URL?.trim() || undefined,
+    // baseUrl is intentionally omitted — QStash endpoint is a Backend-mediated concern.
+    // The Backend configures the QStash integration; clients should not embed QSTASH_URL.
     enableTelemetry: false,
   });
 }

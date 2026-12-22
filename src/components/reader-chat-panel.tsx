@@ -6,8 +6,10 @@ import { AI_TIERS, isAiTier, type AiTier } from "@/lib/ai-tiers";
 import { renderChatMarkdown } from "@/lib/markdown/chat";
 import type { NoteSearchBlock, NoteSection } from "@/lib/markdown/renderer";
 import { READER_CHAT_STORAGE_PREFIX } from "@/lib/reader-chat-storage";
+import { getRelevantNoteContext } from "@/lib/reader-ai-context";
 import type { ReaderFile } from "@/lib/reader-types";
 import { apiClient } from "@/lib/api-client";
+import { getStoredAccessToken } from "@/lib/auth-client";
 
 type ReaderChatMessage = {
   id: string;
@@ -212,13 +214,8 @@ export function ReaderChatPanel({
         console.error("Could not save the AI chat visitor ID", error);
       }
 
-      const [{ getSupabaseBrowserClient }, { getRelevantNoteContext }] = await Promise.all([
-        import("@/lib/supabase/browser"),
-        import("@/lib/reader-ai-context"),
-      ]);
-      const { data: sessionData, error: sessionError } = await getSupabaseBrowserClient().auth.getSession();
-      if (sessionError) throw sessionError;
-      if (aiTier !== "low" && !sessionData.session) {
+      const accessToken = getStoredAccessToken();
+      if (aiTier !== "low" && !accessToken) {
         throw new Error("Sign in to use Medium, High, or Extra AI effort. Low is available without an account.");
       }
       const context = getRelevantNoteContext(message, searchIndex, tree, activeSectionId, selectedChatText);
@@ -230,7 +227,7 @@ export function ReaderChatPanel({
           noteTitle: `${file.fileName} (${file.repository}/${file.path})`,
           visitorId,
           webSearch: webSearchEnabled,
-        }, sessionData.session ? { accessToken: sessionData.session.access_token } : {});
+        }, accessToken ? { accessToken } : {});
       const answer = result.answer;
       const model = result.model;
       if (!answer || !/^[A-Za-z0-9._/-]{1,100}$/.test(model)) {

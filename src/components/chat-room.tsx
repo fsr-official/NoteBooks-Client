@@ -10,7 +10,7 @@ import {
   type ChatRoom,
   type PublicChatMessage,
 } from "@/lib/chat/messages";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { getStoredAccessToken } from "@/lib/auth-client";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 
 const POLL_ACTIVE_MS = 4_000;
@@ -67,20 +67,20 @@ export function ChatRoomView({ room }: { room: ChatRoom }) {
   // Who is signed in (controls whether the composer is shown).
   useEffect(() => {
     let active = true;
-    let unsubscribe = () => {};
-    try {
-      const supabase = getSupabaseBrowserClient();
-      void supabase.auth.getSession()
-        .then(({ data }) => { if (active) setSignedIn(Boolean(data.session)); })
-        .catch(() => { if (active) setSignedIn(false); });
-      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (active) setSignedIn(Boolean(session));
-      });
-      unsubscribe = () => data.subscription.unsubscribe();
-    } catch {
-      queueMicrotask(() => { if (active) setSignedIn(false); });
+    queueMicrotask(() => {
+      if (active) setSignedIn(Boolean(getStoredAccessToken()));
+    });
+
+    // Listen for storage events so sign-in/sign-out in another tab is reflected here.
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === "notebooks:v2:access-token" && active) {
+        setSignedIn(Boolean(getStoredAccessToken()));
+      }
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", handleStorage);
     }
-    return () => { active = false; unsubscribe(); };
+    return () => { active = false; if (typeof window !== "undefined") { window.removeEventListener("storage", handleStorage); } };
   }, []);
 
   // Polling: adaptive interval, paused while the tab is hidden, backs off on errors.
@@ -175,14 +175,13 @@ export function ChatRoomView({ room }: { room: ChatRoom }) {
     setSending(true);
     setSendError("");
     try {
-      const { data } = await getSupabaseBrowserClient().auth.getSession();
-      const token = data.session?.access_token;
-      if (!token) {
+      const accessToken = getStoredAccessToken();
+      if (!accessToken) {
         setSignedIn(false);
         setSendError("Your sign-in has expired. Please sign in again.");
         return;
       }
-      const result = await apiClient.postChatMessage(room, text, token);
+      const result = await apiClient.postChatMessage(room, text, accessToken);
       const [message] = readPublicMessages([result.message]);
       if (!message) throw new Error("The chat service returned an invalid message.");
       stickRef.current = true;

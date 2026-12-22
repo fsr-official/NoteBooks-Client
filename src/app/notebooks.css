@@ -297,7 +297,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .auth-provider-status strong { font-size: 12px; }
 .auth-provider-status small { color: var(--muted); font-size: 11px; }
 .auth-linked { margin-left: auto; color: var(--accent); font: 10px var(--font-dm-mono), monospace; letter-spacing: .1em; }
-.auth-link-button { min-height: 31px; margin-left: auto; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 5px; color: var(--accent); background: transparent; cursor: pointer; font-size: 11px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.github-repo-card { width: min(560px, 100%); }
+.github-repo-card h1 { font-size: 27px; }
+.github-repos-toolbar { margin: 20px 0 12px; display: flex; align-items: center; gap: 12px; }
+.github-repos-search { flex: 1 1 auto; min-width: 0; }
+.github-repos-search input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); background: var(--soft); font-family: inherit; font-size: 12px; }
+.github-repos-search input:focus { outline: 1px solid var(--accent); outline-offset: 1px; }
+.github-repos-count { flex: 0 0 auto; color: var(--muted); font: 10px var(--font-dm-mono), monospace; letter-spacing: .1em; }
+.github-repo-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; max-height: 340px; overflow-y: auto; }
+.github-repo-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); }
+.github-repo-label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.github-repo-label input { flex: 0 0 auto; accent-color: var(--accent); cursor: pointer; }
+.github-repo-meta { min-width: 0; display: grid; gap: 3px; }
+.github-repo-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.github-repo-meta small { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.github-repo-badge { flex: 0 0 auto; padding: 3px 7px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font: 10px var(--font-dm-mono), monospace; letter-spacing: .1em; }
+.github-repo-badge.enabled { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--accent); }
+.github-repo-empty { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.auth-link-button { display: inline-block; min-height: 31px; margin-left: auto; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 5px; color: var(--accent); background: transparent; cursor: pointer; font-size: 11px; text-decoration: none; line-height: 29px; }
 .auth-signout { margin-top: 18px; }
 .account-auth-actions { display: grid; gap: 10px; }
 .auth-callback-card { display: grid; justify-items: start; gap: 15px; }

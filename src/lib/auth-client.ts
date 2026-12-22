@@ -3,8 +3,6 @@
 import { apiClient, type BoundAccountSession } from "@/lib/api-client";
 import {
   bindAuthenticatedClientSession,
-  getOrCreateClientSessionId,
-  setAuthenticatedClientIdentity,
   clearAuthenticatedClientIdentity,
   type AuthenticatedClientIdentity,
 } from "@/lib/client-session";
@@ -33,7 +31,6 @@ export interface AuthSession {
 
 /** Read the currently bound client session from localStorage, if any. */
 export function getStoredClientSession(): AuthenticatedClientIdentity | null {
-  const sessionId = getOrCreateClientSessionId();
   const stored = localStorage.getItem("notebooks:v2:client-session");
   if (!stored) return null;
   let candidate: unknown;
@@ -89,7 +86,7 @@ export async function login(email: string, password: string): Promise<AuthSessio
 export async function signup(
   email: string,
   password: string,
-  captchaToken: string,
+  captchaToken?: string,
 ): Promise<AuthSession> {
   const result = await apiClient.postAuthSignup({ email, password, captchaToken });
   setStoredAccessToken(result.access_token);
