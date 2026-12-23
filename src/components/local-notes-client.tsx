@@ -37,66 +37,8 @@ async function fetchLocalRoots(): Promise<Array<{ name: string; target: string }
   return result;
 }
 
-interface TreeNode {
-  kind: "root" | "folder" | "file";
-  name: string;
-  path: string;
-  target?: string;
-  note?: DesktopLocalNote;
-  children: TreeNode[];
-}
-
-function buildTree(
-  notes: DesktopLocalNote[],
-  roots: Array<{ name: string; target: string }>,
-): TreeNode[] {
-  const rootMap = new Map<string, TreeNode>();
-  for (const root of roots) {
-    rootMap.set(root.name, {
-      kind: "root",
-      name: root.name,
-      path: root.name,
-      target: root.target,
-      children: [],
-    });
-  }
-  for (const note of notes) {
-    const parts = note.path.split("/");
-    const rootName = parts[0];
-    const root = rootMap.get(rootName);
-    if (!root) continue;
-    let node: TreeNode = root;
-    for (let i = 1; i < parts.length - 1; i += 1) {
-      const segment = parts[i];
-      const folderPath = `${node.path}/${segment}`;
-      let child = node.children.find(
-        (c) => c.kind === "folder" && c.path === folderPath,
-      );
-      if (!child) {
-        child = { kind: "folder", name: segment, path: folderPath, children: [] };
-        node.children.push(child);
-      }
-      node = child;
-    }
-    node.children.push({
-      kind: "file",
-      name: parts[parts.length - 1],
-      path: note.path,
-      note,
-      children: [],
-    });
-  }
-  const sort = (nodes: TreeNode[]) => {
-    nodes.sort((left, right) => {
-      if (left.kind !== right.kind) return left.kind === "folder" ? -1 : 1;
-      return left.name.localeCompare(right.name);
-    });
-    for (const node of nodes) {
-      if (node.children.length) sort(node.children);
-    }
-  };
-  sort(Array.from(rootMap.values()));
-  return Array.from(rootMap.values());
+function directoryPath(rootName: string, ...segments: string[]): string {
+  return [rootName, ...segments].filter(Boolean).join("/");
 }
 
 export function LocalNotesClient() {
@@ -104,7 +46,7 @@ export function LocalNotesClient() {
   const [roots, setRoots] = useState<Array<{ name: string; target: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  const [currentDirectory, setCurrentDirectory] = useState("");
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
@@ -162,13 +104,12 @@ export function LocalNotesClient() {
     [bridge, bridgeUnavailable, refresh],
   );
 
-  const toggleFolder = useCallback((path: string) => {
-    setExpandedFolders((previous) => {
-      const next = new Set(previous);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
+  const goToDirectory = useCallback((directory: string) => {
+    setCurrentDirectory(directory);
+  }, []);
+
+  const goToRoot = useCallback(() => {
+    setCurrentDirectory("");
   }, []);
 
   const startEdit = useCallback((note: DesktopLocalNote) => {
@@ -238,8 +179,47 @@ export function LocalNotesClient() {
     [bridge, bridgeUnavailable, refresh],
   );
 
-  const tree = buildTree(notes, roots);
-  const editingNote = editingId ? notes.find((note) => note.id === editingId) : null;
+  // --- directory browsing ---
+
+  // Notes directly inside the current directory (not nested deeper).
+  const directoryNotes = useCallback((): DesktopLocalNote[] => {
+    const prefix = currentDirectory ? currentDirectory + "/" : "";
+    return notes.filter((note) => {
+      if (!note.path.startsWith(prefix)) return false;
+      const rest = note.path.slice(prefix.length);
+      return rest.indexOf("/") === -1;
+    });
+  }, [notes, currentDirectory]);
+
+  // Immediate subfolder names inside the current directory.
+  const directoryFolders = useCallback((): string[] => {
+    const prefix = currentDirectory ? currentDirectory + "/" : "";
+    const folders = new Set<string>();
+    for (const note of notes) {
+      if (!note.path.startsWith(prefix)) continue;
+      const rest = note.path.slice(prefix.length);
+      const slash = rest.indexOf("/");
+      if (slash !== -1) folders.add(rest.slice(0, slash));
+    }
+    return Array.from(folders).sort();
+  }, [notes, currentDirectory]);
+
+  // Breadcrumb segments for the current directory.
+  const breadcrumbs = useCallback((): Array<{ label: string; path: string }> => {
+    if (!currentDirectory) return [];
+    const segments = currentDirectory.split("/");
+    const crumbs: Array<{ label: string; path: string }> = [];
+    let acc = "";
+    for (let i = 0; i < segments.length; i += 1) {
+      acc = acc ? `${acc}/${segments[i]}` : segments[i];
+      crumbs.push({ label: segments[i], path: acc });
+    }
+    return crumbs;
+  }, [currentDirectory]);
+
+  const currentDirectoryLabel = currentDirectory
+    ? currentDirectory.split("/").at(-1) ?? ""
+    : "";
 
   const readHref = useCallback(
     (note: DesktopLocalNote) => {
@@ -254,95 +234,7 @@ export function LocalNotesClient() {
     [],
   );
 
-  const renderFile = (note: DesktopLocalNote) => (
-    <li key={note.path} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
-      <Link
-        href={readHref(note)}
-        style={{ color: "inherit", textDecoration: "none", flex: 1, minWidth: 0 }}
-      >
-        <span style={{ color: "var(--accent)", fontSize: 12, marginRight: 6 }}>✦</span>
-        <span
-          style={{
-            font: "500 13px var(--font-manrope), sans-serif",
-            color: "var(--text)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {note.title || note.path.split("/").at(-1) || note.path}
-        </span>
-        <span style={{ color: "var(--muted)", fontSize: 11, marginLeft: 6 }}>{note.path}</span>
-      </Link>
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          startEdit(note);
-        }}
-        disabled={saving || editingId !== null}
-        style={{ padding: "2px 8px", fontSize: 11 }}
-      >
-        Edit
-      </button>
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          removeFile(note.path);
-        }}
-        disabled={saving || removingPath === note.path}
-        style={{ padding: "2px 8px", fontSize: 11 }}
-      >
-        Remove
-      </button>
-    </li>
-  );
-
-  const renderFolder = (node: TreeNode, depth: number) => {
-    const expanded = expandedFolders.has(node.path);
-    const indent = depth * 20;
-    return (
-      <li key={node.path} style={{ marginBottom: 6 }}>
-        <button
-          type="button"
-          onClick={() => toggleFolder(node.path)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            marginBottom: 4,
-            paddingLeft: indent,
-            background: "none",
-            border: 0,
-            color: "inherit",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          <span style={{ color: "var(--accent)", fontSize: 12 }}>{expanded ? "▾" : "▸"}</span>
-          <span
-            style={{
-              font: "600 13px var(--font-manrope), sans-serif",
-              color: "var(--text)",
-            }}
-          >
-            {node.name}
-          </span>
-          <span style={{ color: "var(--muted)", fontSize: 11, marginLeft: 6 }}>
-            {node.children.filter((c) => c.kind === "file").length} notes
-          </span>
-        </button>
-        {expanded && (
-          <ul style={{ paddingLeft: indent + 18, margin: 0, listStyle: "none" }}>
-            {node.children.map((child) =>
-              child.kind === "folder" ? renderFolder(child, depth + 1) : renderFile(child.note!),
-            )}
-          </ul>
-        )}
-      </li>
-    );
-  };
+  const editingNote = editingId ? notes.find((note) => note.id === editingId) : null;
 
   return (
     <section aria-labelledby="local-notes-heading">
@@ -374,6 +266,111 @@ export function LocalNotesClient() {
       </div>
 
       {error && <p className="library-message library-error" role="alert">{error}</p>}
+
+      {currentDirectory && (
+        <nav className="explorer-breadcrumbs" aria-label="Folder path">
+          <button type="button" onClick={goToRoot}>
+            All folders
+          </button>
+          <span aria-hidden="true">/</span>
+          {breadcrumbs().map((crumb, index, segments) => (
+            <span className="breadcrumb-segment" key={crumb.path}>
+              <span aria-hidden="true">/</span>
+              <button
+                type="button"
+                aria-current={index === segments.length - 1 ? "location" : undefined}
+                onClick={() => {
+                  const parentSegments = segments.slice(0, index).map((s) => s.path);
+                  setCurrentDirectory(parentSegments.join("/") || "");
+                }}
+              >
+                {crumb.label}
+              </button>
+            </span>
+          ))}
+        </nav>
+      )}
+
+      <div className="library-roots">
+        <h3 id="local-roots-heading">Tracked folders</h3>
+        <p>NoteBooks keeps links to your selected folders here.</p>
+        <ul aria-labelledby="local-roots-heading">
+          {roots.length === 0 ? (
+            <li>No folders tracked yet. Add a folder to surface its Markdown notes.</li>
+          ) : (
+            roots.map((root) => (
+              <li key={root.name} style={{ marginBottom: 6 }}>
+                <span className="library-root-target">{root.name}</span>
+                <span style={{ color: "var(--muted)", fontSize: 12, marginLeft: 8 }}>{root.target}</span>
+                <button
+                  type="button"
+                  onClick={() => void removeRoot(root.name)}
+                  disabled={loading || saving || bridgeUnavailable}
+                  style={{ marginLeft: 10 }}
+                >
+                  Remove
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      </div>
+
+      {loading ? (
+        <p className="library-message" role="status">Loading local notes…</p>
+      ) : (
+        <div style={{ marginTop: 10 }}>
+          <div className="repository-heading">
+            <span className="repo-mark repository-bullet" aria-hidden="true">•</span>
+            <span>
+              <strong>
+                {currentDirectoryLabel || currentDirectory ? currentDirectoryLabel : "Notes"}
+              </strong>
+            </span>
+            <span className="repo-count">
+              {directoryFolders().length + directoryNotes().length} items
+            </span>
+          </div>
+          <div className="file-list">
+            {directoryFolders().map((folder) => {
+              const folderPath = directoryPath(currentDirectory, folder);
+              return (
+                <button
+                  className="folder-row"
+                  key={`directory:${folderPath}`}
+                  type="button"
+                  onClick={() => void goToDirectory(folderPath)}
+                >
+                  <span className="folder-icon" aria-hidden="true">▰</span>
+                  <span className="folder-name">{folder}</span>
+                  <span className="file-open">›</span>
+                </button>
+              );
+            })}
+            {directoryNotes().map((note) => (
+              <button
+                className={`file-row file-row-md ${editingId === note.id ? "file-selected" : ""}`}
+                key={note.path}
+                type="button"
+                title="Click to preview · Double-click to read"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  startEdit(note);
+                }}
+              >
+                <span className="file-type file-type-md" title="Markdown">MD</span>
+                <span className="file-name">{note.title || note.path.split("/").at(-1) || note.path}</span>
+                <span className="file-open">›</span>
+              </button>
+            ))}
+            {directoryFolders().length === 0 && directoryNotes().length === 0 && (
+              <p className="folder-empty">
+                {currentDirectory ? "This folder is empty." : "No notes yet."}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {creating && (
         <div
@@ -414,7 +411,7 @@ export function LocalNotesClient() {
               }}
               value={creatingPath}
               onChange={(event) => setCreatingPath(event.target.value)}
-              placeholder="e.g. My folder/Note.md"
+              placeholder={`e.g. ${currentDirectory ? currentDirectory + "/" : ""}Note.md`}
               aria-label="New note path"
               autoFocus
             />
@@ -458,75 +455,6 @@ export function LocalNotesClient() {
           </div>
         </div>
       )}
-
-      <div className="library-roots">
-        <h3 id="local-roots-heading">Tracked folders</h3>
-        <p>NoteBooks keeps links to your selected folders here.</p>
-        <ul aria-labelledby="local-roots-heading">
-          {roots.length === 0 ? (
-            <li>No folders tracked yet. Add a folder to surface its Markdown notes.</li>
-          ) : (
-            roots.map((root) => (
-              <li key={root.name} style={{ marginBottom: 6 }}>
-                <span className="library-root-target">{root.name}</span>
-                <span style={{ color: "var(--muted)", fontSize: 12, marginLeft: 8 }}>{root.target}</span>
-                <button
-                  type="button"
-                  onClick={() => void removeRoot(root.name)}
-                  disabled={loading || saving || bridgeUnavailable}
-                  style={{ marginLeft: 10 }}
-                >
-                  Remove
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      </div>
-
-      {loading ? (
-        <p className="library-message" role="status">Loading local notes…</p>
-      ) : notes.length > 0 ? (
-        <div style={{ marginTop: 10 }}>
-          <p
-            style={{
-              font: "600 13px var(--font-manrope), sans-serif",
-              margin: "0 0 8px 0",
-              color: "var(--text)",
-            }}
-          >
-            Notes
-          </p>
-          <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-            {tree.map((root) => (
-              <li key={root.path} style={{ marginBottom: 14 }}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    marginBottom: 6,
-                  }}
-                >
-                  <span style={{ color: "var(--accent)", fontWeight: 600 }}>{root.name}</span>
-                  <span style={{ color: "var(--muted)", fontSize: 11 }}>{root.target}</span>
-                </div>
-                <ul style={{ paddingLeft: 18, margin: 0, listStyle: "none" }}>
-                  {root.children.map((child) =>
-                    child.kind === "folder"
-                      ? renderFolder(child, 0)
-                      : renderFile(child.note!),
-                  )}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : !error ? (
-        <p className="library-message">
-          No local notes yet. Add a folder containing Markdown or MDX files to get started.
-        </p>
-      ) : null}
 
       {editingNote && (
         <div
