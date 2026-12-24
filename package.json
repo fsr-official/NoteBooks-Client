@@ -1,5 +1,5 @@
 {
-  "name": "notebooks-framework-v2",
+  "name": "notebooks-client",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@12.18.0",

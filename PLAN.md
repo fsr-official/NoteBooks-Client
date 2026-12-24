@@ -13,7 +13,7 @@
 
 | Key | Value |
 |---|---|
-| Package | `notebooks-framework-v2` (stale name — planned rename to `notebooks-client` at next release) |
+| Package | `notebooks-client` (renamed from `notebooks-framework-v2` on 2026-12-25) |
 | Version | `0.1.0` |
 | packageManager | `pnpm@12.18.0` (engines: node >= 20.9.0) |
 | next | `16.4.6` |
@@ -45,7 +45,7 @@ Steps (one run, record output here):
 2. `pnpm install` to refresh the lockfile; verify `CI` frozen-lockfile install still passes.
 3. Verify the vendored `src/lib/api-client.ts` (generated client in `src/api/client/v1/`) matches the Developers spec (`NoteBooks-Developers/src/api/v1/openapi.json`) — regenerate rather than hand-edit.
 4. Bump CI pins (Local/Calculator SHAs) to the sibling repos' new commits.
-5. Update the `packageManager` field and the `notebooks-framework-v2` package name at the next release; tag the release.
+5. Tag the release (package renamed to `notebooks-client` on 2026-12-25; `packageManager` still `pnpm@12.18.0`).
 
 ## Known drift / deferred items
 
