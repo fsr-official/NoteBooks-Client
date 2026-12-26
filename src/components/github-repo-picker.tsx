@@ -24,6 +24,8 @@ export function GitHubRepoPicker() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [reconcilingRepo, setReconcilingRepo] = useState<string | null>(null);
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -111,6 +113,28 @@ export function GitHubRepoPicker() {
     }
   }
 
+  async function reconcileRepo(repo: GitHubRepo) {
+    const accessToken = getStoredAccessToken();
+    if (!accessToken) {
+      router.replace(`/login?next=${encodeURIComponent(RETURN_PATH)}`);
+      return;
+    }
+    setReconcilingRepo(repo.repoFullName);
+    setReconcileError("");
+    try {
+      await apiClient.postGithubRepoEnqueue(repo.repoOwner, repo.repoName, "main", accessToken);
+      setMessage(`${repo.repoFullName} reconciliation enqueued.`);
+    } catch (reconcileError) {
+      setReconcileError(
+        reconcileError instanceof Error
+          ? reconcileError.message
+          : `Unable to enqueue reconciliation for ${repo.repoFullName}.`,
+      );
+    } finally {
+      setReconcilingRepo(null);
+    }
+  }
+
   if (repos === null) {
     return (
       <main className="auth-page">
@@ -180,6 +204,20 @@ export function GitHubRepoPicker() {
                         <small>{repo.repoOwner}</small>
                       </span>
                     </label>
+                    {repo.isEnabled && (
+                      <button
+                        className="github-repo-reconcile"
+                        type="button"
+                        disabled={
+                          pendingRepo === repo.repoFullName
+                          || reconcilingRepo === repo.repoFullName
+                          || busy
+                        }
+                        onClick={() => void reconcileRepo(repo)}
+                      >
+                        {reconcilingRepo === repo.repoFullName ? "Reconciling…" : "Reconcile now"}
+                      </button>
+                    )}
                     <span className={repo.isEnabled ? "github-repo-badge enabled" : "github-repo-badge"}>
                       {repo.isEnabled ? "ENABLED" : "OFF"}
                     </span>
@@ -192,6 +230,7 @@ export function GitHubRepoPicker() {
 
         {message && <p className="auth-feedback" role="status">{message}</p>}
         {error && <p className="auth-feedback auth-error" role="alert">{error}</p>}
+        {reconcileError && <p className="auth-feedback auth-error" role="alert">{reconcileError}</p>}
 
         <Link className="auth-secondary auth-signout" href="/account/settings">Back to account settings</Link>
       </section>

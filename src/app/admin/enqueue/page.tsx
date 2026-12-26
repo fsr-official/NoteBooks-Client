@@ -2,20 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { apiClient } from "@/lib/api-client";
 import { getStoredAccessToken } from "@/lib/auth-client";
-import { queueRepositoryUpdates } from "@/lib/repository-update-queue";
 
-interface QueueResult {
+interface EnqueueResult {
   repository: string;
   status: "queued" | "failed";
-  messageId?: string;
 }
 
 export default function AdminEnqueuePage() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [specs, setSpecs] = useState("");
   const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<QueueResult[] | null>(null);
+  const [results, setResults] = useState<EnqueueResult[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -33,8 +32,9 @@ export default function AdminEnqueuePage() {
           <span className="eyebrow"><span className="eyebrow-line" /> ADMIN</span>
           <h1>Repository Reconciliation</h1>
           <p className="auth-description">
-            Sign in to enqueue repository-update jobs. Jobs are published to QStash and delivered
-            to the Backend worker at <code>/api/workflows/repository-update</code>.
+            Enqueue repository-update jobs through the Backend enqueue endpoint.
+            Jobs are authenticated against your signed-in session and scoped to
+            your linked repositories.
           </p>
           <p className="auth-description">You are not signed in.</p>
           <Link className="auth-submit" href="/login?next=/admin/enqueue">
@@ -62,18 +62,32 @@ export default function AdminEnqueuePage() {
       return { repo_owner, repo_name, branch };
     });
 
-    try {
-      const queued = await queueRepositoryUpdates(repositories, "admin-ui");
-      setResults(queued);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to enqueue repositories. Make sure QSTASH_TOKEN and APP_BASE_URL are configured.",
-      );
-    } finally {
+    const results: EnqueueResult[] = [];
+
+    if (!accessToken) {
+      setError("No access token available. Sign in again.");
       setBusy(false);
+      return;
     }
+
+    for (const repository of repositories) {
+      const name = `${repository.repo_owner}/${repository.repo_name}`;
+      try {
+        await apiClient.postGithubRepoEnqueue(
+          repository.repo_owner,
+          repository.repo_name,
+          repository.branch,
+          accessToken,
+        );
+        results.push({ repository: name, status: "queued" });
+      } catch (err) {
+        results.push({ repository: name, status: "failed" });
+        console.error(`Unable to enqueue ${name}`, err);
+      }
+    }
+
+    setResults(results);
+    setBusy(false);
   }
 
   const queuedCount = results?.filter((r) => r.status === "queued").length ?? 0;
@@ -88,9 +102,10 @@ export default function AdminEnqueuePage() {
         <span className="eyebrow"><span className="eyebrow-line" /> ADMIN</span>
         <h1>Repository Reconciliation</h1>
         <p className="auth-description">
-          Enqueue repository-update jobs for QStash delivery to the Backend worker. Enter one
+          Enqueue repository-update jobs through the Backend. Enter one
           repository spec per line in the format <code>owner/repo@branch</code> (branch defaults
-          to <code>main</code>).
+          to <code>main</code>). Jobs are published to the Backend enqueue endpoint,
+          which delivers them to the worker at <code>/api/workflows/repository-update</code>.
         </p>
 
         {error && <p className="auth-feedback auth-error" role="alert">{error}</p>}
@@ -127,7 +142,6 @@ export default function AdminEnqueuePage() {
                     {result.status.toUpperCase()}
                   </span>
                   <strong>{result.repository}</strong>
-                  {result.messageId && <small> {result.messageId}</small>}
                 </li>
               ))}
             </ul>
@@ -138,16 +152,8 @@ export default function AdminEnqueuePage() {
           Alternatively, run manually:<br />
           <code>pnpm repos:enqueue owner/repo@branch</code>
         </p>
-        <AuthFooter />
+        <Link className="auth-secondary" href="/">← Back to NoteBooks</Link>
       </section>
     </main>
-  );
-}
-
-function AuthFooter() {
-  return (
-    <footer className="auth-footer">
-      <Link href="/">← Back to NoteBooks</Link>
-    </footer>
   );
 }

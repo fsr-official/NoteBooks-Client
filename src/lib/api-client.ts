@@ -821,6 +821,19 @@ export const apiClient = {
     })) as { ok: true };
   },
 
+  async postGithubRepoEnqueue(
+    owner: string,
+    repo: string,
+    branch: string,
+    accessToken: string,
+  ) {
+    return (await requestJson<{ ok: true }>(`github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/enqueue?branch=${encodeURIComponent(branch)}`, {
+      method: "POST",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+    })) as { ok: true };
+  },
+
   async getGithubNotes(
     owner: string,
     repo: string,
