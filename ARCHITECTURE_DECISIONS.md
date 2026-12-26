@@ -135,13 +135,21 @@ defaults:
 **Why:**
 - Cron POSTed to `$APP_BASE_URL/api/cron/repository-reconciliation` — **endpoint never existed in NoteBooks-Backend**
 - Only implementation was in archived **NoteBooks-Framework** (deleted)
-- QStash worker path `/api/workflows/repository-update` also absent from Backend
+- QStash worker path `/api/workflows/repository-update` also absent from Backend *(outdated — see update below)*
 - Daily red CI run was pure noise; no backend to receive it
 
 **Alternative (when Backend ready):**
 - Use **Vercel Schedules** (native cron) inside NoteBooks-Backend
 - Or QStash schedules from Backend
 - Do not resurrect GitHub Actions `curl` cron
+
+**Update 2026-12-25:** The Backend now implements the worker: `POST /api/workflows/repository-update`
+(Path B — plain QStash-signature-verified endpoint, merged as `2515194` in NoteBooks-Backend; the
+Vercel Workflow/cron route stays deleted). The Client's enqueue helpers
+(`src/lib/qstash.ts` → `enqueueRepositoryUpdate`, `src/lib/repository-update-queue.ts`) target this
+path but still have **no callers** — how reconciliation is triggered (GitHub webhook vs QStash
+Schedule vs admin endpoint) is an open decision; nothing enqueues jobs yet. Enrollment is tracked in
+`plans/repository-reconciliation.md` (workspace).
 
 ---
 

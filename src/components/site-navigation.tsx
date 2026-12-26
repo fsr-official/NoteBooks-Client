@@ -59,7 +59,11 @@ export function SiteNavigation({
           href="/local"
           onClick={onNavigate}
         >
-          <span className="nav-stream-icon nav-local-icon" aria-hidden="true">l</span>
+          <span className="nav-stream-icon nav-local-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
+            </svg>
+          </span>
           <span>Local</span>
         </Link>
         <Link
@@ -68,7 +72,12 @@ export function SiteNavigation({
           href="/remote"
           onClick={onNavigate}
         >
-          <span className="nav-stream-icon nav-remote-icon" aria-hidden="true">r</span>
+          <span className="nav-stream-icon nav-remote-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 10h-4l-4-4h3a2 2 0 0 1 2 2v2z" />
+              <path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-9-9" />
+            </svg>
+          </span>
           <span>Remote</span>
         </Link>
         {isHome && <LandingThemePicker />}

@@ -1,13 +1,13 @@
 # NoteBooks-Client — operating playbook
 
-**State (2026-12-20):** `main` @ `1c320c7` — CI green on the committed tree. **Do not merge the working tree as-is** (see WIP below). Workspace plan home: [`../plans/INDEX.md`](../plans/INDEX.md).
+**State (2026-12-25):** implementation lives on branch `fix/migrate-to-backend-client` (GitHub linking page `074f77e`, package renamed `notebooks-client` in `679e480`); `main` is untouched and CI-green. **Do not merge the working tree as-is** (see WIP below). Workspace plan home: [`../plans/INDEX.md`](../plans/INDEX.md).
 
 ## State snapshot
 
 - Static export (`output: "export"`, `next.config.ts`). Routes are statically known at build time; reader fetches note data at runtime via the Backend (`/reader?id=...`).
-- Repo is **mid Supabase → Backend port**. Committed tree is green; working tree is broken — do not `git add -A` or commit without review.
-- `INEEDHELPCLIENT.md` (untracked) lists the outstanding issues: a botched `src/lib/public-content.ts` (7 TS errors, infinite recursion), ~19 failing tests, and a daily cron that hit a non-existent Backend endpoint.
-- The repository-reconciliation cron workflow (`.github/workflows/repository-reconciliation.yml`) was **removed on 2026-12-20**. The Backend does not have `/api/cron/repository-reconciliation` or `/api/workflows/repository-update` — if the reconciliation sweep is revived, the Backend must implement it first.
+- Repo is **mid Supabase → Backend port**. Committed tree is green; working tree has uncommitted Local-library WIP — do not `git add -A` or commit without review.
+- `INEEDHELPCLIENT.md` (untracked) lists the original outstanding issues (botched `src/lib/public-content.ts`, ~19 failing tests). **As of 2026-12-25 those are stale**: the file compiles unchanged from its seed commit, and the full vitest suite passes (268 passed / 2 skipped). **As of 2026-12-26 the `note-source-tabs.tsx` JSX namespace typecheck failure is resolved** — `pnpm typecheck` is clean. The Local-library WIP components (`src/components/local-notes-client.tsx`, `src/components/note-source-tabs.tsx`) are complete and verified but NOT committed (per CLAUDE.md, review before commit). Stray compiled Electron `.js` files at repo root have been deleted.
+- The repository-reconciliation cron workflow (`.github/workflows/repository-reconciliation.yml`) was **removed on 2026-12-20**. The Backend **now implements** `POST /api/workflows/repository-update` (QStash signature-verified worker, on branch `agent/20261225-repo-reconciliation-qstash`, commit `2515194`, not merged/deployed). The old cron route and Vercel Workflow files were removed. Even so, **nothing enqueues** repository-update jobs anywhere yet — the sweep is wired but has no trigger; enqueuer decision pending (see `../plans/repository-reconciliation.md`).
 
 ## Versions / pins
 
@@ -19,7 +19,7 @@
 | next | `16.4.6` |
 | react | `^19.3.1` |
 | typescript | `^5` (lockfile-pinned; CI uses Node 22) |
-| `@supabase/supabase-js` | `^2.119.0` — **mismatched with Backend's `2.100.0`**; reconcile before Supabase work begins |
+| `@supabase/supabase-js` | `^2.119.0` — aligned with Backend's `^2.120.1` (both on the 2.12x line) |
 | `@mdx-js/mdx` / katex | `^3.1.1` / `^0.19.1` |
 | Sibling deps | `@notebooks/monolithic-notes-parser` via `file:../NoteBooks-Local/packages/monolithic-notes-parser`; calculator via pnpm workspace |
 
@@ -31,7 +31,7 @@ CI pins (do not drift silently — bump manually):
 ## E2E test playbook
 
 Prerequisites:
-- Before any E2E run, **repair the WIP** (do not skip): `src/lib/public-content.ts` must compile; the failing vitest suite must pass; `src/app/account/github/page.tsx`, `src/components/github-repo-picker.tsx` must be reviewed and committed or discarded. Track owner + target date in this section.
+- Before any E2E run, **clear the WIP** (do not skip): **As of 2026-12-26 the WIP is cleared** — `note-source-tabs.tsx` JSX namespace error resolved (typecheck clean), `local-notes-client.tsx` react-hooks lint errors fixed, stray compiled Electron `.js` files (`api-proxy.js`, `backend-config.js`, `protocol.js`, `updater.js`) deleted. Full verification passes: typecheck 0 errors, lint 0 errors, test 268/2-skipped, build exit 0. Local-library WIP components are complete and verified but NOT committed (per CLAUDE.md, review before commit). Track owner + target date in this section.
 - `NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL` validated HTTPS URL — never commit; record the base URL used in each Verification entry.
 
 Steps (one run, record output here):
@@ -49,7 +49,7 @@ Steps (one run, record output here):
 
 ## Known drift / deferred items
 
-- QStash path (`src/lib/qstash.ts`, `PUBLIC_WORKER_PATH = "/api/workflows/repository-update"`) is dead without the cron/Backend endpoint — defer to Backend implementation, do not revive locally.
+- QStash path (`src/lib/qstash.ts`, `PUBLIC_WORKER_PATH = "/api/workflows/repository-update"`) now has a live worker (Backend branch `agent/20261225-repo-reconciliation-qstash`, commit `2515194`, not merged/deployed) — but **nothing enqueues** jobs anywhere in the repo (no callers of `enqueueRepositoryUpdate` / `queueRepositoryUpdates`). Revival means adding a trigger (GitHub webhook / QStash Schedule / admin endpoint), not reviving the removed client cron.
 - Generated API client: re-check `src/api/client/v1/` (checked in) against the spec after any Backend contract change.
 - `src/app/api/` holds only `openapi.yaml` + README (expected for a static export) — do not add route handlers.
 
@@ -58,4 +58,8 @@ Steps (one run, record output here):
 | Date | Commands | Result | Notes |
 |---|---|---|---|
 | 2026-12-20 | `pnpm lint` (committed tree baseline) | record on first run | WIP in working tree does NOT pass — defer |
-| | | | |
+| 2026-12-25 | `pnpm test` / `pnpm typecheck` on branch `fix/migrate-to-backend-client` | 163/163 tests pass (14 files); typecheck clean | baseline for GitHub linking pair (`074f77e`) + package rename (`679e480`) |
+| 2026-12-25 | `pnpm test` / `pnpm typecheck` (after `apiClient.getPublicFileLinks`) | 268 passed / 2 skipped (57 files); typecheck fails only on untracked WIP `note-source-tabs.tsx` (JSX namespace) | `public-content.ts` compiles unchanged from seed commit; reader still proxies via `/api/v1/public-content` |
+| 2026-12-26 | `pnpm typecheck` + `pnpm lint` + `pnpm test` + `pnpm build` | typecheck: 0 errors; lint: 0 errors (6 pre-existing warnings in generated code); test: 268 passed / 2 skipped; build: exit 0, 25 routes | WIP cleared: `note-source-tabs.tsx` JSX namespace error resolved; `local-notes-client.tsx` react-hooks lint errors fixed; stray compiled Electron `.js` files deleted. |
+| 2026-12-26 | E2E Playwright script (<80 lines, `channel: 'chrome'`) against served `out/` | Home loads ✅; `/login`, `/register`, `/local`, `/read` all navigate ✅; zero frontend console errors ✅ | Full auth/reader flow blocked: Backend `/auth/*` endpoints return 404 (not deployed); console errors are Backend CORS from `http://127.0.0.1:3217` origin (expected). `NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL=https://notebooks-backend.vercel.app/api/v1/` (from `.env.production`). |
+

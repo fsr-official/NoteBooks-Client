@@ -93,6 +93,10 @@ describe("ReaderClient local source bridge", () => {
         writeLocalNote: vi.fn().mockResolvedValue(note),
         createLocalNote: vi.fn().mockResolvedValue(note),
         removeLocalNote: vi.fn().mockResolvedValue(undefined),
+        createLocalFolder: vi.fn().mockResolvedValue("notes/folder"),
+        renameLocalPath: vi.fn().mockResolvedValue({ from: "notes/a.md", to: "notes/b.md" }),
+        removeLocalPath: vi.fn().mockResolvedValue(undefined),
+        listLocalFolders: vi.fn().mockResolvedValue([]),
       },
     });
     const fetchMock = vi.fn();
@@ -157,6 +161,10 @@ describe("ReaderClient local source bridge", () => {
         writeLocalNote: vi.fn().mockResolvedValue(response),
         createLocalNote: vi.fn().mockResolvedValue(response),
         removeLocalNote: vi.fn().mockResolvedValue(undefined),
+        createLocalFolder: vi.fn().mockResolvedValue("notes/folder"),
+        renameLocalPath: vi.fn().mockResolvedValue({ from: "notes/a.md", to: "notes/b.md" }),
+        removeLocalPath: vi.fn().mockResolvedValue(undefined),
+        listLocalFolders: vi.fn().mockResolvedValue([]),
       },
     });
     vi.stubGlobal("fetch", fetchMock);

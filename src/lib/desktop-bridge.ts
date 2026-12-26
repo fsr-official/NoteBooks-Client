@@ -17,6 +17,10 @@ export interface NotebooksDesktopBridge {
   writeLocalNote(id: string, content: string): Promise<DesktopLocalNoteContent>;
   createLocalNote(path: string, content: string): Promise<DesktopLocalNoteContent>;
   removeLocalNote(path: string): Promise<void>;
+  createLocalFolder(path: string): Promise<string>;
+  renameLocalPath(from: string, to: string): Promise<{ from: string; to: string }>;
+  removeLocalPath(path: string): Promise<void>;
+  listLocalFolders(): Promise<string[]>;
   listLocalRoots(): Promise<Array<{ name: string; target: string }>>;
   removeLocalRoot(name: string): Promise<void>;
   listRemoteNotes(): Promise<Array<{ owner: string; repo: string; path: string }>>;
@@ -41,6 +45,10 @@ export function getDesktopBridge(): NotebooksDesktopBridge | null {
     || typeof bridge.writeLocalNote !== "function"
     || typeof bridge.createLocalNote !== "function"
     || typeof bridge.removeLocalNote !== "function"
+    || typeof bridge.createLocalFolder !== "function"
+    || typeof bridge.renameLocalPath !== "function"
+    || typeof bridge.removeLocalPath !== "function"
+    || typeof bridge.listLocalFolders !== "function"
     || typeof bridge.listLocalRoots !== "function"
     || typeof bridge.removeLocalRoot !== "function"
     || typeof bridge.listRemoteNotes !== "function"

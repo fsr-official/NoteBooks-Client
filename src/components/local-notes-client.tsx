@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getDesktopBridge,
   isDesktopLocalNote,
@@ -42,18 +41,33 @@ function directoryPath(rootName: string, ...segments: string[]): string {
 }
 
 export function LocalNotesClient() {
+  const bridge = getDesktopBridge();
+  const bridgeUnavailable = !bridge;
+
   const [notes, setNotes] = useState<DesktopLocalNote[]>([]);
   const [roots, setRoots] = useState<Array<{ name: string; target: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
   const [currentDirectory, setCurrentDirectory] = useState("");
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [sideWidth, setSideWidth] = useState(280);
+  const [collapsed, setCollapsed] = useState(false);
+
   const [creating, setCreating] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editContent, setEditContent] = useState("");
   const [creatingPath, setCreatingPath] = useState("");
   const [creatingContent, setCreatingContent] = useState("");
-  const [removingPath, setRemovingPath] = useState<string | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [creatingFolderName, setCreatingFolderName] = useState("");
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editContent, setEditContent] = useState("");
+  const [originalContent, setOriginalContent] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const [removingPath, setRemovingPath] = useState<string | null>(null);
+
+  const splitterRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -63,8 +77,8 @@ export function LocalNotesClient() {
         fetchLocalNotes(),
         fetchLocalRoots(),
       ]);
-      if (notesResult) setNotes(notesResult);
-      if (rootsResult) setRoots(rootsResult);
+      setNotes(notesResult);
+      setRoots(rootsResult);
     } catch (loadError) {
       setNotes([]);
       setRoots([]);
@@ -75,113 +89,11 @@ export function LocalNotesClient() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void refresh()
-      .then(() => {
-        if (active) setLoading(false);
-      })
-      .catch(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
+    void Promise.resolve().then(() => refresh());
   }, [refresh]);
-
-  const bridge = getDesktopBridge();
-  const bridgeUnavailable = !bridge;
-
-  const addNotesFolder = useCallback(async () => {
-    if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
-    await bridge!.chooseLocalNotes();
-    await refresh();
-  }, [bridge, bridgeUnavailable, refresh]);
-
-  const removeRoot = useCallback(
-    async (name: string) => {
-      if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
-      await bridge!.removeLocalRoot(name);
-      await refresh();
-    },
-    [bridge, bridgeUnavailable, refresh],
-  );
-
-  const goToDirectory = useCallback((directory: string) => {
-    setCurrentDirectory(directory);
-  }, []);
-
-  const goToRoot = useCallback(() => {
-    setCurrentDirectory("");
-  }, []);
-
-  const startEdit = useCallback((note: DesktopLocalNote) => {
-    setEditingId(note.id);
-    setEditContent("");
-    void bridge!.readLocalNote(note.id).then((loaded) => {
-      setEditContent(loaded.content);
-    });
-  }, [bridge]);
-
-  const cancelEdit = useCallback(() => {
-    setEditingId(null);
-    setEditContent("");
-  }, []);
-
-  const saveEdit = useCallback(async () => {
-    if (!editingId) return;
-    if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
-    setSaving(true);
-    try {
-      await bridge!.writeLocalNote(editingId, editContent);
-      setEditingId(null);
-      setEditContent("");
-      await refresh();
-    } catch (saveError) {
-      setError(errorMessage(saveError));
-    } finally {
-      setSaving(false);
-    }
-  }, [bridge, bridgeUnavailable, editingId, editContent, refresh]);
-
-  const createFile = useCallback(async () => {
-    if (!isValidLocalNotePath(creatingPath)) {
-      setError("Enter a valid Markdown path, e.g. My folder/Note.md");
-      return;
-    }
-    if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
-    setSaving(true);
-    try {
-      await bridge!.createLocalNote(creatingPath, creatingContent);
-      setCreating(false);
-      setCreatingPath("");
-      setCreatingContent("");
-      await refresh();
-    } catch (createError) {
-      setError(errorMessage(createError));
-    } finally {
-      setSaving(false);
-    }
-  }, [bridge, bridgeUnavailable, creatingPath, creatingContent, refresh]);
-
-  const removeFile = useCallback(
-    async (path: string) => {
-      if (!window.confirm(`Remove “${path.split("/").at(-1)}”?`)) return;
-      if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
-      setRemovingPath(path);
-      setError("");
-      try {
-        await bridge!.removeLocalNote(path);
-        await refresh();
-      } catch (removeError) {
-        setError(errorMessage(removeError));
-      } finally {
-        setRemovingPath(null);
-      }
-    },
-    [bridge, bridgeUnavailable, refresh],
-  );
 
   // --- directory browsing ---
 
-  // Notes directly inside the current directory (not nested deeper).
   const directoryNotes = useCallback((): DesktopLocalNote[] => {
     const prefix = currentDirectory ? currentDirectory + "/" : "";
     return notes.filter((note) => {
@@ -191,7 +103,6 @@ export function LocalNotesClient() {
     });
   }, [notes, currentDirectory]);
 
-  // Immediate subfolder names inside the current directory.
   const directoryFolders = useCallback((): string[] => {
     const prefix = currentDirectory ? currentDirectory + "/" : "";
     const folders = new Set<string>();
@@ -204,7 +115,18 @@ export function LocalNotesClient() {
     return Array.from(folders).sort();
   }, [notes, currentDirectory]);
 
-  // Breadcrumb segments for the current directory.
+  const notesInFolder = useCallback(
+    (folderPath: string): number => {
+      const prefix = folderPath + "/";
+      return notes.filter((note) => {
+        if (!note.path.startsWith(prefix)) return false;
+        const rest = note.path.slice(prefix.length);
+        return rest.indexOf("/") === -1;
+      }).length;
+    },
+    [notes]
+  );
+
   const breadcrumbs = useCallback((): Array<{ label: string; path: string }> => {
     if (!currentDirectory) return [];
     const segments = currentDirectory.split("/");
@@ -217,290 +139,575 @@ export function LocalNotesClient() {
     return crumbs;
   }, [currentDirectory]);
 
-  const currentDirectoryLabel = currentDirectory
-    ? currentDirectory.split("/").at(-1) ?? ""
-    : "";
-
-  const readHref = useCallback(
-    (note: DesktopLocalNote) => {
-      const query = new URLSearchParams({
-        source: "local",
-        id: note.id,
-        path: note.path,
-        returnTo: "/local",
-      });
-      return `/read?${query.toString()}`;
-    },
-    [],
-  );
+  const currentDirectoryLabel = useMemo(() => {
+    if (!currentDirectory) return "All notes";
+    return currentDirectory.split("/").at(-1) ?? "";
+  }, [currentDirectory]);
 
   const editingNote = editingId ? notes.find((note) => note.id === editingId) : null;
+  const isDirty = useMemo(
+    () => !!editingNote && editContent !== originalContent,
+    [editingNote, editContent, originalContent]
+  );
+
+  // --- actions ---
+
+  const addNotesFolder = useCallback(async () => {
+    if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
+    await bridge!.chooseLocalNotes();
+    await refresh();
+  }, [bridge, bridgeUnavailable, refresh]);
+
+  const removeRoot = useCallback(
+    async (name: string) => {
+      if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
+      if (
+        !window.confirm(`Stop tracking “${name}”? Its notes will no longer appear here.`)
+      ) {
+        return;
+      }
+      await bridge!.removeLocalRoot(name);
+      await refresh();
+    },
+    [bridge, bridgeUnavailable, refresh]
+  );
+
+  const goToDirectory = useCallback((directory: string) => {
+    setCurrentDirectory(directory);
+    setSelectedNoteId(null);
+    setEditingId(null);
+  }, []);
+
+  const goToRoot = useCallback(() => {
+    setCurrentDirectory("");
+    setSelectedNoteId(null);
+    setEditingId(null);
+  }, []);
+
+  const startEdit = useCallback((note: DesktopLocalNote) => {
+    setSelectedNoteId(note.id);
+    setEditingId(note.id);
+    setEditContent("");
+    setOriginalContent("");
+    void bridge!.readLocalNote(note.id).then((loaded) => {
+      setEditContent(loaded.content);
+      setOriginalContent(loaded.content);
+    });
+  }, [bridge]);
+
+  const cancelEdit = useCallback(() => {
+    setEditingId(null);
+    setSelectedNoteId(null);
+    setEditContent("");
+    setOriginalContent("");
+  }, []);
+
+  const saveEdit = useCallback(async () => {
+    if (!editingId) return;
+    if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
+    setSaving(true);
+    try {
+      await bridge!.writeLocalNote(editingId, editContent);
+      setEditingId(null);
+      setSelectedNoteId(null);
+      setEditContent("");
+      setOriginalContent("");
+      await refresh();
+    } catch (saveError) {
+      setError(errorMessage(saveError));
+    } finally {
+      setSaving(false);
+    }
+  }, [bridge, bridgeUnavailable, editingId, editContent, refresh]);
+
+  const createFile = useCallback(async () => {
+    const fullPath = currentDirectory
+      ? `${currentDirectory}/${creatingPath}`
+      : creatingPath;
+    if (!isValidLocalNotePath(fullPath)) {
+      setError("Enter a valid Markdown path, e.g. Notes/Note.md");
+      return;
+    }
+    if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
+    setSaving(true);
+    try {
+      await bridge!.createLocalNote(fullPath, creatingContent);
+      setCreating(false);
+      setCreatingPath("");
+      setCreatingContent("");
+      await refresh();
+    } catch (createError) {
+      setError(errorMessage(createError));
+    } finally {
+      setSaving(false);
+    }
+  }, [bridge, bridgeUnavailable, currentDirectory, creatingPath, creatingContent, refresh]);
+
+  const createFolder = useCallback(async () => {
+    const fullPath = currentDirectory
+      ? `${currentDirectory}/${creatingFolderName}`
+      : creatingFolderName;
+    const trimmed = fullPath.trim();
+    if (!trimmed || /[\\]/.test(fullPath) || /(^|[/])\.\.?([/]|$)/.test(fullPath)) {
+      setError("Enter a valid folder name.");
+      return;
+    }
+    if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
+    setSaving(true);
+    try {
+      await bridge!.createLocalFolder(fullPath);
+      setCreatingFolder(false);
+      setCreatingFolderName("");
+      await refresh();
+    } catch (createError) {
+      setError(errorMessage(createError));
+    } finally {
+      setSaving(false);
+    }
+  }, [bridge, bridgeUnavailable, currentDirectory, creatingFolderName, refresh]);
+
+  const removeFile = useCallback(
+    async (path: string) => {
+      if (!window.confirm(`Remove “${path.split("/").at(-1)}”?`)) return;
+      if (bridgeUnavailable) throw new Error(BRIDGE_UNAVAILABLE);
+      setRemovingPath(path);
+      setError("");
+      try {
+        await bridge!.removeLocalNote(path);
+        if (
+          selectedNoteId &&
+          notes.find((note) => note.path === path)?.id === selectedNoteId
+        ) {
+          setSelectedNoteId(null);
+          setEditingId(null);
+        }
+        await refresh();
+      } catch (removeError) {
+        setError(errorMessage(removeError));
+      } finally {
+        setRemovingPath(null);
+      }
+    },
+    [bridge, bridgeUnavailable, notes, selectedNoteId, refresh]
+  );
+
+  // --- splitter drag ---
+
+  useEffect(() => {
+    const el = splitterRef.current;
+    if (!el) return undefined;
+    let startX = 0;
+    let startWidth = 0;
+    const onDown = (event: MouseEvent) => {
+      startX = event.clientX;
+      startWidth = sideWidth;
+      el.classList.add("local-splitter--dragging");
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    };
+    const onMove = (event: MouseEvent) => {
+      const next = Math.max(collapsed ? 56 : 180, Math.min(520, startWidth + event.clientX - startX));
+      setSideWidth(next);
+    };
+    const onUp = () => {
+      el.classList.remove("local-splitter--dragging");
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    el.addEventListener("mousedown", onDown);
+    return () => {
+      el.classList.remove("local-splitter--dragging");
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      el.removeEventListener("mousedown", onDown);
+    };
+  }, [collapsed, sideWidth]);
 
   return (
-    <section aria-labelledby="local-notes-heading">
-      <div className="library-toolbar">
-        <h2 id="local-notes-heading">On this device</h2>
-        <div className="library-controls">
+    <section
+      className={`local-client${collapsed ? " is-collapsed" : ""}`}
+      aria-labelledby="local-notes-heading"
+    >
+      {error && (
+        <div className="local-banner" role="alert">
+          <span className="local-banner-message local-banner-message--error">{error}</span>
           <button
+            className="local-banner-dismiss"
             type="button"
-            onClick={() => void addNotesFolder()}
-            disabled={loading || creating || saving || bridgeUnavailable}
+            onClick={() => setError("")}
+            aria-label="Dismiss error"
           >
-            {loading ? "Loading…" : "Add notes folder"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void setCreating(true)}
-            disabled={loading || creating || saving || bridgeUnavailable}
-          >
-            {creating ? "Creating…" : "Add new file"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={loading || creating || saving}
-          >
-            Refresh
+            ×
           </button>
         </div>
-      </div>
-
-      {error && <p className="library-message library-error" role="alert">{error}</p>}
-
-      {currentDirectory && (
-        <nav className="explorer-breadcrumbs" aria-label="Folder path">
-          <button type="button" onClick={goToRoot}>
-            All folders
-          </button>
-          <span aria-hidden="true">/</span>
-          {breadcrumbs().map((crumb, index, segments) => (
-            <span className="breadcrumb-segment" key={crumb.path}>
-              <span aria-hidden="true">/</span>
-              <button
-                type="button"
-                aria-current={index === segments.length - 1 ? "location" : undefined}
-                onClick={() => {
-                  const parentSegments = segments.slice(0, index).map((s) => s.path);
-                  setCurrentDirectory(parentSegments.join("/") || "");
-                }}
-              >
-                {crumb.label}
-              </button>
-            </span>
-          ))}
-        </nav>
       )}
-
-      <div className="library-roots">
-        <h3 id="local-roots-heading">Tracked folders</h3>
-        <p>NoteBooks keeps links to your selected folders here.</p>
-        <ul aria-labelledby="local-roots-heading">
-          {roots.length === 0 ? (
-            <li>No folders tracked yet. Add a folder to surface its Markdown notes.</li>
-          ) : (
-            roots.map((root) => (
-              <li key={root.name} style={{ marginBottom: 6 }}>
-                <span className="library-root-target">{root.name}</span>
-                <span style={{ color: "var(--muted)", fontSize: 12, marginLeft: 8 }}>{root.target}</span>
-                <button
-                  type="button"
-                  onClick={() => void removeRoot(root.name)}
-                  disabled={loading || saving || bridgeUnavailable}
-                  style={{ marginLeft: 10 }}
-                >
-                  Remove
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      </div>
 
       {loading ? (
-        <p className="library-message" role="status">Loading local notes…</p>
+        <p className="local-empty" role="status">Loading local notes…</p>
       ) : (
-        <div style={{ marginTop: 10 }}>
-          <div className="repository-heading">
-            <span className="repo-mark repository-bullet" aria-hidden="true">•</span>
-            <span>
-              <strong>
-                {currentDirectoryLabel || currentDirectory ? currentDirectoryLabel : "Notes"}
-              </strong>
-            </span>
-            <span className="repo-count">
-              {directoryFolders().length + directoryNotes().length} items
-            </span>
-          </div>
-          <div className="file-list">
-            {directoryFolders().map((folder) => {
-              const folderPath = directoryPath(currentDirectory, folder);
-              return (
-                <button
-                  className="folder-row"
-                  key={`directory:${folderPath}`}
-                  type="button"
-                  onClick={() => void goToDirectory(folderPath)}
-                >
-                  <span className="folder-icon" aria-hidden="true">▰</span>
-                  <span className="folder-name">{folder}</span>
-                  <span className="file-open">›</span>
-                </button>
-              );
-            })}
-            {directoryNotes().map((note) => (
+        <div
+          className="local-split-pane"
+          style={{ "--local-side-width": `${sideWidth}px` } as unknown as React.CSSProperties}>
+          <aside className="local-pane-side" aria-label="Local library">
+            <div className="local-side-header">
+              <h2 id="local-notes-heading" style={{ margin: 0 }}>
+                Local notes
+              </h2>
               <button
-                className={`file-row file-row-md ${editingId === note.id ? "file-selected" : ""}`}
-                key={note.path}
+                className="local-pane-toggle"
                 type="button"
-                title="Click to preview · Double-click to read"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  startEdit(note);
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-expanded={!collapsed}
+                onClick={() => {
+                  setCollapsed((previous) => {
+                    const next = !previous;
+                    setSideWidth(next ? 56 : 280);
+                    return next;
+                  });
                 }}
               >
-                <span className="file-type file-type-md" title="Markdown">MD</span>
-                <span className="file-name">{note.title || note.path.split("/").at(-1) || note.path}</span>
-                <span className="file-open">›</span>
+                {collapsed ? "▶" : "◀"}
               </button>
-            ))}
-            {directoryFolders().length === 0 && directoryNotes().length === 0 && (
-              <p className="folder-empty">
-                {currentDirectory ? "This folder is empty." : "No notes yet."}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+            </div>
 
-      {creating && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            alignItems: "start",
-            maxWidth: 460,
-            margin: "0 0 12px 0",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 12,
-            background: "var(--soft)",
-          }}
-        >
-          <label
-            style={{
-              font: "11px var(--font-dm-mono), monospace",
-              color: "var(--muted)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-              textTransform: "uppercase",
-              letterSpacing: ".08em",
-            }}
-          >
-            New note path
-            <input
-              style={{
-                width: "100%",
-                padding: "6px 8px",
-                border: "1px solid var(--border)",
-                borderRadius: 6,
-                background: "var(--surface)",
-                color: "var(--text)",
-                font: "13px var(--font-dm-sans), sans-serif",
-              }}
-              value={creatingPath}
-              onChange={(event) => setCreatingPath(event.target.value)}
-              placeholder={`e.g. ${currentDirectory ? currentDirectory + "/" : ""}Note.md`}
-              aria-label="New note path"
-              autoFocus
-            />
-          </label>
-          <label
-            style={{
-              font: "11px var(--font-dm-mono), monospace",
-              color: "var(--muted)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-              marginTop: 6,
-              textTransform: "uppercase",
-              letterSpacing: ".08em",
-            }}
-          >
-            Content
-            <textarea
-              style={{
-                width: "100%",
-                height: 120,
-                padding: "6px 8px",
-                border: "1px solid var(--border)",
-                borderRadius: 6,
-                background: "var(--surface)",
-                color: "var(--text)",
-                font: "13px var(--font-dm-sans), sans-serif",
-                fontFamily: "var(--font-dm-mono), monospace",
-              }}
-              value={creatingContent}
-              onChange={(event) => setCreatingContent(event.target.value)}
-              placeholder="Start writing…"
-              aria-label="Note content"
-            />
-          </label>
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <button type="button" onClick={createFile} disabled={saving || !creatingPath.trim()}>
-              {saving ? "Creating…" : "Create file"}
-            </button>
-            <button type="button" onClick={() => setCreating(false)}>Cancel</button>
-          </div>
-        </div>
-      )}
+            <div className="local-toolbar">
+              <button
+                className="local-btn local-btn--accent"
+                type="button"
+                onClick={() => void addNotesFolder()}
+                disabled={creating || saving || bridgeUnavailable}
+              >
+                {creating ? "Creating…" : "Add notes folder"}
+              </button>
+              <button
+                className="local-btn"
+                type="button"
+                onClick={() => void setCreating(true)}
+                disabled={creating || saving || bridgeUnavailable}
+              >
+                New note
+              </button>
+              <button
+                className="local-btn"
+                type="button"
+                onClick={() => void setCreatingFolder(true)}
+                disabled={creating || saving || bridgeUnavailable}
+              >
+                New folder
+              </button>
+              <button
+                className="local-btn"
+                type="button"
+                onClick={() => void refresh()}
+                disabled={loading || creating || saving}
+              >
+                Refresh
+              </button>
+            </div>
 
-      {editingNote && (
-        <div
-          style={{
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 12,
-            marginTop: 10,
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            maxWidth: 740,
-            background: "var(--soft)",
-          }}
-        >
+            <div className="local-roots" aria-labelledby="local-roots-heading">
+              <h3 id="local-roots-heading" style={{ margin: "0 0 8px 0" }}>
+                Tracked folders
+              </h3>
+              <ul className="local-tree">
+                {roots.length === 0 ? (
+                  <li className="local-tree-empty">
+                    No tracked folders yet. Add a folder to surface its Markdown notes.
+                  </li>
+                ) : (
+                  roots.map((root) => (
+                    <li key={root.name} className="local-tree-item">
+                      <button
+                        className="local-root-row"
+                        type="button"
+                        onClick={() => void goToDirectory(root.name)}
+                      >
+                        <span className="local-root-row-icon" aria-hidden="true">
+                          📂
+                        </span>
+                        <span className="local-root-row-name">{root.name}</span>
+                        <span className="local-root-row-target">{root.target}</span>
+                      </button>
+                      <div className="local-root-row-actions">
+                        <button
+                          className="local-root-row-btn local-root-row-btn--danger"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void removeRoot(root.name);
+                          }}
+                          disabled={saving || bridgeUnavailable}
+                          title="Stop tracking this folder"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </div>
+          </aside>
+
           <div
-            style={{
-              font: "600 12px var(--font-dm-mono), monospace",
-              color: "var(--muted)",
-              textTransform: "uppercase",
-              letterSpacing: ".08em",
-            }}
-          >
-            {editingNote.path}
-          </div>
-          <textarea
-            style={{
-              width: "100%",
-              height: 240,
-              fontFamily: "var(--font-dm-mono), monospace",
-              fontSize: 13,
-              padding: 8,
-              border: "1px solid var(--border)",
-              borderRadius: 6,
-              background: "var(--surface)",
-              color: "var(--text)",
-            }}
-            value={editContent}
-            onChange={(event) => setEditContent(event.target.value)}
-            aria-label="Edit note content"
+            className="local-splitter"
+            ref={splitterRef}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
           />
-          <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-            <button type="button" onClick={saveEdit} disabled={saving || !editingId}>
-              {saving ? "Saving…" : "Save changes"}
-            </button>
-            <button type="button" onClick={cancelEdit}>Cancel</button>
+
+          <div className="local-content">
+            <nav className="local-breadcrumb" aria-label="Folder path">
+              <button
+                className="local-breadcrumb-link"
+                type="button"
+                onClick={goToRoot}
+              >
+                All notes
+              </button>
+              {breadcrumbs().map((crumb, index, segments) => (
+                <span key={crumb.path}>
+                  <span className="local-breadcrumb-separator" aria-hidden="true">
+                    /
+                  </span>
+                  {index === segments.length - 1 ? (
+                    <span className="local-breadcrumb-current">{crumb.label}</span>
+                  ) : (
+                    <button
+                      className="local-breadcrumb-link"
+                      type="button"
+                      onClick={() => {
+                        const parent = segments
+                          .slice(0, index)
+                          .map((segment) => segment.path)
+                          .join("/") || "";
+                        goToDirectory(parent);
+                      }}
+                    >
+                      {crumb.label}
+                    </button>
+                  )}
+                </span>
+              ))}
+            </nav>
+
+            <h2 style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 10px 0" }}>
+              {currentDirectoryLabel}
+              <span
+                className="local-tree-note-count"
+                style={{ marginLeft: 6 }}
+              >
+                {directoryFolders().length + directoryNotes().length} items
+              </span>
+            </h2>
+
+            {creating ? (
+              <div className="local-create-form">
+                <label
+                  className="local-create-bar-label"
+                  style={{ display: "block", marginBottom: 4 }}
+                >
+                  New note path
+                </label>
+                <input
+                  className="local-create-row"
+                  type="text"
+                  value={creatingPath}
+                  onChange={(event) => setCreatingPath(event.target.value)}
+                  placeholder={`e.g.${
+                    currentDirectory ? ` ${currentDirectory}/` : ""
+                  }Note.md`}
+                  aria-label="New note path"
+                  autoFocus
+                />
+                <label
+                  className="local-create-bar-label"
+                  style={{ display: "block", margin: "8px 0 4px 0" }}
+                >
+                  Content
+                </label>
+                <textarea
+                  className="local-editor-textarea"
+                  style={{ minHeight: 140 }}
+                  value={creatingContent}
+                  onChange={(event) => setCreatingContent(event.target.value)}
+                  placeholder="Start writing…"
+                  aria-label="Note content"
+                />
+                <div className="local-create-bar-actions" style={{ marginTop: 6 }}>
+                  <button
+                    className="local-btn local-btn--accent"
+                    type="button"
+                    onClick={createFile}
+                    disabled={saving || !creatingPath.trim()}
+                  >
+                    {saving ? "Creating…" : "Create note"}
+                  </button>
+                  <button
+                    className="local-btn"
+                    type="button"
+                    onClick={() => setCreating(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : creatingFolder ? (
+              <div className="local-create-form">
+                <label
+                  className="local-create-bar-label"
+                  style={{ display: "block", marginBottom: 4 }}
+                >
+                  New folder name
+                </label>
+                <input
+                  className="local-create-row"
+                  type="text"
+                  value={creatingFolderName}
+                  onChange={(event) => setCreatingFolderName(event.target.value)}
+                  placeholder={`e.g.${
+                    currentDirectory ? ` ${currentDirectory}/` : ""
+                  }Projects`}
+                  aria-label="New folder name"
+                  autoFocus
+                />
+                <div className="local-create-bar-actions" style={{ marginTop: 8 }}>
+                  <button
+                    className="local-btn local-btn--accent"
+                    type="button"
+                    onClick={createFolder}
+                    disabled={saving || !creatingFolderName.trim()}
+                  >
+                    {saving ? "Creating…" : "Create folder"}
+                  </button>
+                  <button
+                    className="local-btn"
+                    type="button"
+                    onClick={() => setCreatingFolder(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : editingNote ? (
+              <div className="local-editor-card">
+                <div className="local-editor-header">
+                  <div>
+                    <div className="local-editor-path" title={editingNote.path}>
+                      {editingNote.path}
+                    </div>
+                    {isDirty && (
+                      <span className="local-dirty" aria-label="Unsaved changes">
+                        unsaved
+                      </span>
+                    )}
+                  </div>
+                  <div className="local-editor-actions">
+                    <button
+                      className="local-btn"
+                      type="button"
+                      onClick={cancelEdit}
+                      disabled={saving}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      className="local-btn local-btn--accent"
+                      type="button"
+                      onClick={saveEdit}
+                      disabled={saving || !isDirty || !editingId}
+                    >
+                      {saving ? "Saving…" : "Save changes"}
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  className="local-editor-textarea"
+                  value={editContent}
+                  onChange={(event) => setEditContent(event.target.value)}
+                  aria-label="Edit note content"
+                  spellCheck={false}
+                />
+                <p className="local-editor-hint">
+                  Changes are saved to this device when you save.
+                </p>
+              </div>
+            ) : (
+              <ul className="local-tree">
+                {directoryFolders().map((folder) => {
+                  const folderPath = directoryPath(currentDirectory, folder);
+                  return (
+                    <li key={folderPath} className="local-tree-item">
+                      <button
+                        className="local-tree-row"
+                        type="button"
+                        onClick={() => void goToDirectory(folderPath)}
+                      >
+                        <span className="local-tree-icon folder" aria-hidden="true">
+                          📁
+                        </span>
+                        <span className="local-tree-name">{folder}</span>
+                        <span className="local-tree-note-count">
+                          {notesInFolder(folderPath)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+                {directoryNotes().map((note) => (
+                  <li key={note.path} className="local-tree-item">
+                    <button
+                      className={`local-tree-row ${
+                        selectedNoteId === note.id ? "is-active" : ""
+                      }`}
+                      type="button"
+                      title="Open note"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        startEdit(note);
+                      }}
+                    >
+                      <span className="local-tree-icon note" aria-hidden="true">
+                        📄
+                      </span>
+                      <span className="local-tree-name">
+                        {note.title || note.path.split("/").at(-1) || note.path}
+                      </span>
+                    </button>
+                    <div className="local-tree-actions">
+                      <button
+                        className="local-tree-btn"
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void removeFile(note.path);
+                        }}
+                        disabled={removingPath === note.path || saving || bridgeUnavailable}
+                        title="Remove note"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </li>
+                ))}
+                {directoryFolders().length === 0 && directoryNotes().length === 0 && (
+                  <li className="local-tree-empty">
+                    {currentDirectory ? "This folder is empty." : "No notes yet."}
+                    {currentDirectory ? (
+                      <button
+                        className="local-btn"
+                        type="button"
+                        onClick={() => void setCreating(true)}
+                        style={{ marginTop: 8 }}
+                      >
+                        Add a note
+                      </button>
+                    ) : null}
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
         </div>
       )}

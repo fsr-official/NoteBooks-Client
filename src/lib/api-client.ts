@@ -80,6 +80,16 @@ export interface PublicFileLookup {
   root: string;
 }
 
+/** A tree-index entry decorated with direct GitHub URLs for the Client to load. */
+export interface PublicFileLink extends PublicFileLookup {
+  /** Ref pinned in the URLs: the commit sha when the index knows it, otherwise the branch. */
+  ref: string;
+  /** Raw file URL (raw.githubusercontent.com) pinned to `ref`. */
+  rawUrl: string;
+  /** GitHub UI URL for the file (github.com/<owner>/<repo>/blob/...). */
+  blobUrl: string;
+}
+
 export interface PublicRepositoryLookup {
   branch: string;
   classOrStream: "commerce" | "developer" | "humanities" | "lowersecondary" | "science";
@@ -501,6 +511,17 @@ export const apiClient = {
     );
     if (!isPublicIndex<PublicFileLookup>(index)) {
       throw new Error("The Backend returned an unsupported file tree index.");
+    }
+    return index;
+  },
+
+  async getPublicFileLinks(group: PublicTreeGroup, options: ApiRequestOptions = {}) {
+    const index = await requestJson<unknown>(
+      `public-indexes/${encodeURIComponent(group)}/links`,
+      options,
+    );
+    if (!isPublicIndex<PublicFileLink>(index)) {
+      throw new Error("The Backend returned an unsupported file links index.");
     }
     return index;
   },

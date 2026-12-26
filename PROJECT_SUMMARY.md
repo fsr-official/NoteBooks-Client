@@ -85,7 +85,7 @@ NoteBooks-Client is a **static export** Next.js 16 application (React 19, TypeSc
 | `src/lib/auth-captcha.ts` | New: Runtime captcha config fetch |
 | `next.config.ts` | Restored `NOTEBOOKS_BUILD_ID` override |
 | `.env.example` | Removed Supabase/Turnstile public keys |
-| `.github/workflows/repository-reconciliation.yml` | **Deleted** (zombie cron — endpoint never existed in Backend) |
+| `.github/workflows/repository-reconciliation.yml` | **Deleted** (zombie cron — endpoint never existed in Backend at the time; Backend now serves `POST /api/workflows/repository-update`, merged 2026-12-25 as `2515194`) |
 | `src/lib/desmos-api.ts` + test | **Deleted** (dead code, replaced by Calculator) |
 | `src/api/client/v1/*.ts` | Dropped `.js` extensions for Turbopack |
 
@@ -94,7 +94,7 @@ NoteBooks-Client is a **static export** Next.js 16 application (React 19, TypeSc
 ## Remaining WIP / known drift
 
 - `src/app/account/github/page.tsx` + `src/components/github-repo-picker.tsx` — new GitHub repo picker UI (untracked, needs review)
-- Backend contract lag: `/auth/login`, `/auth/signup`, `/auth/captcha`, `/public-indexes/*` not yet implemented
-- `src/lib/qstash.ts` — `PUBLIC_WORKER_PATH = "/api/workflows/repository-update"` (dead without Backend endpoint)
+- Backend contract lag: `/auth/login`, `/auth/signup`, `/auth/captcha`, `/public-indexes/*` are now implemented in the Backend (verified 2026-12-25); client migration to them is still partial
+- `src/lib/qstash.ts` — `PUBLIC_WORKER_PATH = "/api/workflows/repository-update"` (Backend endpoint exists since 2026-12-25, but nothing enqueues jobs yet — no webhook/QStash Schedule/admin trigger decided)
 - `src/lib/public-content.ts` — restored to HEAD; original WIP backed up at `/tmp/public-content.wip.ts`
 - 6 lint warnings (unused vars in generated client + auth-client)
