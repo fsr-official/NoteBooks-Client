@@ -6,7 +6,7 @@
 
 - Static export (`output: "export"`, `next.config.ts`). Routes are statically known at build time; reader fetches note data at runtime via the Backend (`/reader?id=...`).
 - Repo is **mid Supabase → Backend port**. Committed tree is green; working tree has uncommitted Local-library WIP — do not `git add -A` or commit without review.
-- `INEEDHELPCLIENT.md` (untracked) lists the original outstanding issues (botched `src/lib/public-content.ts`, ~19 failing tests). **As of 2026-12-25 those are stale**: the file compiles unchanged from its seed commit, and the full vitest suite passes (268 passed / 2 skipped). **As of 2026-12-26 the `note-source-tabs.tsx` JSX namespace typecheck failure is resolved** — `pnpm typecheck` is clean. The Local-library WIP components (`src/components/local-notes-client.tsx`, `src/components/note-source-tabs.tsx`) are complete and verified but NOT committed (per CLAUDE.md, review before commit). Stray compiled Electron `.js` files at repo root have been deleted.
+- `INEEDHELPCLIENT.md` (untracked) lists the original outstanding issues (botched `src/lib/public-content.ts`, ~19 failing tests). **As of 2026-12-25 those are stale**: the file compiles unchanged from its seed commit, and the full vitest suite passes (268 passed / 2 skipped). **As of 2026-12-26 the `note-source-tabs.tsx` JSX namespace typecheck failure is resolved** — `pnpm typecheck` is clean. The Local-library WIP components (`src/components/local-notes-client.tsx`, `src/components/note-source-tabs.tsx`) are complete, reviewed, verified, and **committed** as `869a5a3` on branch `fix/migrate-to-backend-client`. Stray compiled Electron `.js` files at repo root have been deleted.
 - The repository-reconciliation cron workflow (`.github/workflows/repository-reconciliation.yml`) was **removed on 2026-12-20**. The Backend **now implements** `POST /api/workflows/repository-update` (QStash signature-verified worker, on branch `agent/20261225-repo-reconciliation-qstash`, commit `2515194`, not merged/deployed). The old cron route and Vercel Workflow files were removed. Even so, **nothing enqueues** repository-update jobs anywhere yet — the sweep is wired but has no trigger; enqueuer decision pending (see `../plans/repository-reconciliation.md`).
 
 ## Versions / pins
@@ -31,8 +31,10 @@ CI pins (do not drift silently — bump manually):
 ## E2E test playbook
 
 Prerequisites:
-- Before any E2E run, **clear the WIP** (do not skip): **As of 2026-12-26 the WIP is cleared** — `note-source-tabs.tsx` JSX namespace error resolved (typecheck clean), `local-notes-client.tsx` react-hooks lint errors fixed, stray compiled Electron `.js` files (`api-proxy.js`, `backend-config.js`, `protocol.js`, `updater.js`) deleted. Full verification passes: typecheck 0 errors, lint 0 errors, test 268/2-skipped, build exit 0. Local-library WIP components are complete and verified but NOT committed (per CLAUDE.md, review before commit). Track owner + target date in this section.
+- Before any E2E run, **clear the WIP** (do not skip): **As of 2026-12-26 the WIP is cleared** — `note-source-tabs.tsx` JSX namespace error resolved (typecheck clean), `local-notes-client.tsx` react-hooks lint errors fixed, stray compiled Electron `.js` files (`api-proxy.js`, `backend-config.js`, `protocol.js`, `updater.js`) deleted. Full verification passes: typecheck 0 errors, lint 0 errors, test 268/2-skipped, build exit 0. - Local-library WIP components are complete and verified — committed as `869a5a3` on 2026-12-26.
 - `NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL` validated HTTPS URL — never commit; record the base URL used in each Verification entry.
+
+WIP status (2026-12-26): Local-library WIP committed as `869a5a3`; working tree clean; typecheck 0 errors, lint 0 errors, test 268/2-skipped, build exit 0/25 routes. All coding milestones complete.
 
 Steps (one run, record output here):
 1. `pnpm install` → `pnpm build` (static export, `output: "export"`) → `pnpm lint` → `pnpm typecheck` → `pnpm test`. All must pass; record counts.
