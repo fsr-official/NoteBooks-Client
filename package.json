@@ -19,6 +19,7 @@
     "redis:verify": "tsx redis/verify-public-indexes.ts",
     "repos:sync": "tsx scripts/import-repositories.ts",
     "repos:sync:apply": "tsx scripts/import-repositories.ts --apply",
+    "repos:enqueue": "tsx scripts/enqueue-repository-updates.ts",
     "pull:calculator": "node scripts/pull-calculator.mjs"
   },
   "dependencies": {
