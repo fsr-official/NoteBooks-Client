@@ -1,5 +1,3 @@
-import "server-only";
-
 import { Client, Receiver } from "@upstash/qstash";
 import { repositoryUpdateQueueName } from "@/lib/repository-queue-shards";
 import {
