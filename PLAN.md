@@ -30,7 +30,7 @@ Browser reader, static export (`output: "export"`). Talks only to `NoteBooks-Bac
 - Committed tree: CI-green.
 - Working-tree WIP (Supabase → Backend port): previously reported as a botched port with `src/lib/public-content.ts` syntactically invalid and 19 failing tests. Last recorded run (commit `869a5a3`, 2026-12-26): typecheck passes, vitest 268 passed / 2 skipped, build green. Re-verify before merging — do not trust memory.
 - WIP must not be merged until `public-content.ts` compiles and the full vitest suite passes. This WIP is **left untouched in this pass** (only planned here).
-- Client-side QStash enqueue wiring complete (commit `2c2c407`): identity module + tests, queue module + tests, admin enqueue page (`src/app/admin/enqueue/page.tsx`). Full suite: typecheck clean, lint 0 errors, vitest 301 passed / 2 skipped, build green with 26 routes incl. `/admin/enqueue`.
+- Client-side enqueue wiring complete: `postGithubRepoEnqueue` in `src/lib/api-client.ts` (commit `96b1b87`), "Reconcile now" button in `src/components/github-repo-picker.tsx`, admin enqueue page (`src/app/admin/enqueue/page.tsx`). Phase 4 client items complete in the working tree: webhook registration UI (`getGithubRepoWebhook`/`postGithubRepoWebhook` + register button), navigation link to `/admin/enqueue` from account settings, and client-side admin protection on `/admin/enqueue`. Full suite: typecheck clean, lint 0 errors, vitest 294 passed / 2 skipped, build green with 26 routes incl. `/admin/enqueue`.
 - Client E2E Playwright navigation smoke: last recorded PASS (all 5 pages, no unexpected console errors).
 - Full auth/reader E2E flow: **BLOCKED** on Supabase Auth captcha — `/api/v1/auth/login` returns 401 without a `captcha_token`, signup requires a Turnstile token with no dev bypass, no disposable test user exists. Infrastructure/config decision required (see `TODOME.md` item 2 at workspace root).
 - Cron: `.github/workflows/repository-reconciliation.yml` removed (Backend never implemented `/api/cron/repository-reconciliation`; it was a Framework-only leftover). Only `ci.yml` remains.
@@ -63,8 +63,8 @@ Bump sequence: `next` → `react` → `typescript` → `pnpm`.
 
 | Check | Command | Result |
 |---|---|---|
-| typecheck | `cd NoteBooks-Client && pnpm typecheck` | passes (verified 2026-12-26) |
-| tests | `cd NoteBooks-Client && pnpm test` | 301 passed / 2 skipped (verified 2026-12-26) |
-| build | `cd NoteBooks-Client && pnpm build` | green, 26 routes incl. /admin/enqueue (verified 2026-12-26) |
-| lint | `cd NoteBooks-Client && pnpm lint` | passes, 0 errors (6 pre-existing warnings in generated code; verified 2026-12-26) |
+| typecheck | `cd NoteBooks-Client && pnpm typecheck` | passes (verified 2026-12-27) |
+| tests | `cd NoteBooks-Client && pnpm test` | 294 passed / 2 skipped (verified 2026-12-27) |
+| build | `cd NoteBooks-Client && pnpm build` | green, 26 routes incl. /admin/enqueue (verified 2026-12-27) |
+| lint | `cd NoteBooks-Client && pnpm lint` | passes, 0 errors (6 pre-existing warnings in generated code; verified 2026-12-27) |
 | E2E smoke | self-contained Playwright script, `channel: 'chrome'` | PASS (last recorded; re-verify against running Backend) |

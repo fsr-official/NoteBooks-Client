@@ -26,6 +26,8 @@ export function GitHubRepoPicker() {
   const [message, setMessage] = useState("");
   const [reconcilingRepo, setReconcilingRepo] = useState<string | null>(null);
   const [reconcileError, setReconcileError] = useState<string | null>(null);
+  const [webhookStatus, setWebhookStatus] = useState<Record<string, "idle" | "registered" | "registering" | "error">>({});
+  const [webhookError, setWebhookError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -135,6 +137,37 @@ export function GitHubRepoPicker() {
     }
   }
 
+  async function registerWebhook(repo: GitHubRepo) {
+    const accessToken = getStoredAccessToken();
+    if (!accessToken) {
+      router.replace(`/login?next=${encodeURIComponent(RETURN_PATH)}`);
+      return;
+    }
+    const key = repo.repoFullName;
+    setWebhookError(null);
+    setWebhookStatus((current) => ({ ...current, [key]: "registering" }));
+    try {
+      const existing = await apiClient.getGithubRepoWebhook(repo.repoOwner, repo.repoName, accessToken);
+      if (existing.registered) {
+        setWebhookStatus((current) => ({ ...current, [key]: "registered" }));
+        setMessage(`${repo.repoFullName} webhook is already registered.`);
+        return;
+      }
+      const result = await apiClient.postGithubRepoWebhook(repo.repoOwner, repo.repoName, accessToken);
+      setWebhookStatus((current) => ({ ...current, [key]: "registered" }));
+      setMessage(result.alreadyRegistered
+        ? `${repo.repoFullName} webhook is already registered.`
+        : `${repo.repoFullName} webhook registered.`);
+    } catch (webhookErrorValue) {
+      setWebhookStatus((current) => ({ ...current, [key]: "error" }));
+      setWebhookError(
+        webhookErrorValue instanceof Error
+          ? webhookErrorValue.message
+          : `Unable to register the webhook for ${repo.repoFullName}.`,
+      );
+    }
+  }
+
   if (repos === null) {
     return (
       <main className="auth-page">
@@ -205,18 +238,37 @@ export function GitHubRepoPicker() {
                       </span>
                     </label>
                     {repo.isEnabled && (
-                      <button
-                        className="github-repo-reconcile"
-                        type="button"
-                        disabled={
-                          pendingRepo === repo.repoFullName
-                          || reconcilingRepo === repo.repoFullName
-                          || busy
-                        }
-                        onClick={() => void reconcileRepo(repo)}
-                      >
-                        {reconcilingRepo === repo.repoFullName ? "Reconciling…" : "Reconcile now"}
-                      </button>
+                      <>
+                        <button
+                          className="github-repo-reconcile"
+                          type="button"
+                          disabled={
+                            pendingRepo === repo.repoFullName
+                            || reconcilingRepo === repo.repoFullName
+                            || busy
+                          }
+                          onClick={() => void reconcileRepo(repo)}
+                        >
+                          {reconcilingRepo === repo.repoFullName ? "Reconciling…" : "Reconcile now"}
+                        </button>
+                        <button
+                          className={`github-repo-webhook${webhookStatus[repo.repoFullName] === "registered" ? " github-repo-webhook-registered" : ""}${webhookStatus[repo.repoFullName] === "registering" ? " github-repo-webhook-busy" : ""}`}
+                          type="button"
+                          disabled={
+                            pendingRepo === repo.repoFullName
+                            || webhookStatus[repo.repoFullName] === "registering"
+                            || busy
+                          }
+                          onClick={() => void registerWebhook(repo)}
+                          title="Register a GitHub push webhook so repository updates reconcile automatically on push."
+                        >
+                          {webhookStatus[repo.repoFullName] === "registered"
+                            ? "Webhook registered"
+                            : webhookStatus[repo.repoFullName] === "registering"
+                              ? "Registering…"
+                              : "Register webhook"}
+                        </button>
+                      </>
                     )}
                     <span className={repo.isEnabled ? "github-repo-badge enabled" : "github-repo-badge"}>
                       {repo.isEnabled ? "ENABLED" : "OFF"}
@@ -231,6 +283,7 @@ export function GitHubRepoPicker() {
         {message && <p className="auth-feedback" role="status">{message}</p>}
         {error && <p className="auth-feedback auth-error" role="alert">{error}</p>}
         {reconcileError && <p className="auth-feedback auth-error" role="alert">{reconcileError}</p>}
+        {webhookError && <p className="auth-feedback auth-error" role="alert">{webhookError}</p>}
 
         <Link className="auth-secondary auth-signout" href="/account/settings">Back to account settings</Link>
       </section>

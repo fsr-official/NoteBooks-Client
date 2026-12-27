@@ -10,8 +10,15 @@ interface EnqueueResult {
   status: "queued" | "failed";
 }
 
+interface AdminStatus {
+  isAdmin: boolean;
+  loading: boolean;
+  error: string | null;
+}
+
 export default function AdminEnqueuePage() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [admin, setAdmin] = useState<AdminStatus>({ isAdmin: false, loading: true, error: null });
   const [specs, setSpecs] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<EnqueueResult[] | null>(null);
@@ -21,6 +28,25 @@ export default function AdminEnqueuePage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAccessToken(getStoredAccessToken());
   }, []);
+
+  useEffect(() => {
+    if (!accessToken) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAdmin({ isAdmin: false, loading: false, error: null });
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const me = await apiClient.getAuthMe(accessToken);
+        const role = (me.app_metadata?.role as string | undefined) ?? "user";
+        if (active) setAdmin({ isAdmin: role === "admin", loading: false, error: null });
+      } catch (_err) {
+        if (active) setAdmin({ isAdmin: false, loading: false, error: "Unable to verify your account role." });
+      }
+    })();
+    return () => { active = false; };
+  }, [accessToken]);
 
   if (!accessToken) {
     return (
@@ -40,6 +66,43 @@ export default function AdminEnqueuePage() {
           <Link className="auth-submit" href="/login?next=/admin/enqueue">
             Sign in
           </Link>
+        </section>
+      </main>
+    );
+  }
+
+  if (admin.loading) {
+    return (
+      <main className="auth-page">
+        <section className="auth-card">
+          <Link className="brand auth-brand" href="/" aria-label="NoteBooks home">
+            <span className="brand-mark">n</span><span>NoteBooks</span>
+          </Link>
+          <span className="eyebrow"><span className="eyebrow-line" /> ADMIN</span>
+          <h1>Repository Reconciliation</h1>
+          <p className="auth-description">Verifying administrator access…</p>
+          <span className="loading-spinner" />
+        </section>
+      </main>
+    );
+  }
+
+  if (!admin.isAdmin) {
+    return (
+      <main className="auth-page">
+        <section className="auth-card">
+          <Link className="brand auth-brand" href="/" aria-label="NoteBooks home">
+            <span className="brand-mark">n</span><span>NoteBooks</span>
+          </Link>
+          <span className="eyebrow"><span className="eyebrow-line" /> ADMIN</span>
+          <h1>Repository Reconciliation</h1>
+          {admin.error && <p className="auth-feedback auth-error" role="alert">{admin.error}</p>}
+          {!admin.error && (
+            <p className="auth-feedback auth-error" role="alert">
+              Administrator access is required to enqueue repository updates.
+            </p>
+          )}
+          <Link className="auth-secondary" href="/">← Back to NoteBooks</Link>
         </section>
       </main>
     );

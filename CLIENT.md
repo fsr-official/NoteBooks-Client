@@ -27,19 +27,17 @@ Auth: requires a linked GitHub account (`/api/v1/github/oauth/url` flow) and a c
 - Requires env: `GITHUB_WEBHOOK_SECRET`, `APP_BASE_URL`
 - GitHub webhook config: `content_type: "json"`, `secret: GITHUB_WEBHOOK_SECRET`, `insecure_ssl: "0"`, `events: ["push"]`, `active: true`
 
-### 2. Client → backend enqueue endpoint (client trigger, not yet wired)
+### 2. Client → backend enqueue endpoint (client trigger, complete)
 
-The Client must NOT post directly to QStash. Enqueueing goes through a backend endpoint so `QSTASH_TOKEN` never leaves the backend and every job is authenticated and scoped to the caller's linked repositories.
+The Client posts to `POST /api/v1/github/repos/[owner]/[repo]/enqueue` on this backend — never directly to QStash. `QSTASH_TOKEN` never leaves the backend and every job is authenticated and scoped to the caller's linked repositories.
 
+- Route: `POST /api/v1/github/repos/[owner]/[repo]/enqueue` (`src/app/api/v1/github/repos/[owner]/[repo]/enqueue/route.ts`)
 - Worker: `POST /api/workflows/repository-update` (this backend)
-- Client enqueue call: `POST /api/v1/github/repos/[owner]/[repo]/enqueue` (this backend)
 - Auth: `withClientAuthentication(["user:data"])` + `requireUserBearer` — the caller must be signed in and have the repo enabled
-- Backend checks `findEnabledRepositories(owner, repo, branch)` before enqueuing — only enabled repos are accepted
+- Backend checks `api_github_repos` (per-user enabled) and `findEnabledRepositories(owner, repo, branch)` (global sync catalog) before enqueuing
 - Enqueues to shards `repo-update-shard-0..4`, retries 5, dedup id keyed on `repo/branch/identity`, identity `source: "admin"` (UUID requestId) with `requestedBy` = user ID
 - Requires Client env: `NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL` only — no QStash secrets
 - Requires Backend env: `QSTASH_TOKEN`, `REPOSITORY_UPDATE_WORKER_URL` (or `APP_BASE_URL`) — same as the webhook path
-
-The manual `repos:enqueue` script and the admin enqueue page are no longer the recommended trigger; they should call the backend endpoint instead. The Client should not embed `QSTASH_TOKEN` or the worker URL.
 
 ## Contract this backend enforces on enqueued jobs
 
@@ -52,14 +50,44 @@ Every job body is validated against `isRepositoryUpdateJob` (`src/lib/repository
 
 Jobs failing validation are not enqueued. QStash redeliveries are deduped by message id (5-minute window) and by deduplication id.
 
-## What still needs wiring (Phase 4 open item)
+## Phase 4 boundary
 
-1. **Backend enqueue endpoint** — Add `POST /api/v1/github/repos/[owner]/[repo]/enqueue` on this backend: `withClientAuthentication(["user:data"])` + `requireUserBearer`, verify `findEnabledRepositories(owner, repo, branch)`, enqueue to QStash with identity `source: "admin"` (UUID requestId) and `requestedBy` = user ID. Shares QStash logic with `src/app/api/webhooks/github/route.ts`.
-2. **Register webhooks** — For each tracked repository, call `POST /api/v1/github/repos/[owner]/[repo]/webhook` (after linking a GitHub account via OAuth) to register the backend webhook with GitHub. GitHub will then send `push` events to `POST /api/webhooks/github`, which enqueues reconciliation jobs automatically.
-3. **Client app callers** — Wire `POST /api/v1/github/repos/[owner]/[repo]/enqueue` into actual app flows (e.g., a "Reconcile now" button next to each repo in `GitHubRepoPicker`). Remove any direct QStash usage from the Client.
-4. **QStash Schedule / cron** — Optional periodic reconciliation trigger.
+| | **Backend** (`NoteBooks-Backend`) | **Client** (`NoteBooks-Client`) |
+|---|---|---|
+| **Owns** | API routes, auth, QStash publishing, Supabase service operations | UI, client-side API calls, stored access token |
+| **Secrets** | `QSTASH_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `APP_BASE_URL`, `REPOSITORY_UPDATE_WORKER_URL` | None — only `NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL` (public) |
+| **Never touches** | Client browser bundle | `QSTASH_TOKEN`, QStash client directly |
 
-Until at least one of these exists, reconciliation jobs are only enqueued manually via `pnpm repos:enqueue` or by GitHub pushes hitting `POST /api/webhooks/github` (after the GitHub repo webhook is registered with `GITHUB_WEBHOOK_SECRET` and pointed at this backend).
+## Backend status: complete
+
+- ✅ `POST /api/webhooks/github` — GitHub push webhook receiver, HMAC verified, enqueues to QStash
+- ✅ `GET/POST /api/v1/github/repos/[owner]/[repo]/webhook` — register/inspect GitHub webhooks
+- ✅ `POST /api/v1/github/repos/[owner]/[repo]/enqueue` — user-scoped enqueue endpoint
+
+No remaining backend work except E2E smoke tests (blocked on Supabase credentials).
+
+## Client side work
+
+### Done
+
+- `src/lib/api-client.ts` — `postGithubRepoEnqueue(owner, repo, branch, accessToken)` calls `POST /api/v1/github/repos/{owner}/{repo}/enqueue` with the user's access token
+- `src/lib/api-client.ts` — `getGithubRepoWebhook` and `postGithubRepoWebhook` call `GET/POST /api/v1/github/repos/{owner}/{repo}/webhook`
+- `src/components/github-repo-picker.tsx` — "Reconcile now" button per enabled repo calls `postGithubRepoEnqueue`; "Register webhook" button per enabled repo calls `getGithubRepoWebhook`/`postGithubRepoWebhook`; no QStash usage
+- `src/app/admin/enqueue/page.tsx` — calls `postGithubRepoEnqueue` per repo spec; admin-protected (client role check via `/auth/me`); no QStash usage
+- `src/components/account-auth.tsx` — account settings links to `/admin/enqueue` (Admin / Enqueue updates)
+- Client env — only `NEXT_PUBLIC_NOTEBOOKS_API_BASE_URL`; no `QSTASH_TOKEN`, no `APP_BASE_URL`
+
+### Remaining (Client repo, `NoteBooks-Client`)
+
+None. Phase 4 client items are complete.
+
+### Definition of done for Phase 4
+
+1. Backend: all three routes built, typecheck + tests + build pass ✅
+2. Client: webhook registration callable from the UI, `/admin/enqueue` reachable and admin-protected, no QStash secrets in Client env ✅
+3. Docs: `CLIENT.md` reflects the final state ✅
+
+Reconciliation jobs are enqueued via the Client (manual "Reconcile now" buttons, webhook registration, or `/admin/enqueue`), via `pnpm repos:enqueue`, or by GitHub pushes hitting `POST /api/webhooks/github` (after the GitHub repo webhook is registered with `GITHUB_WEBHOOK_SECRET` and pointed at this backend).
 
 ## Env summary
 
@@ -74,6 +102,6 @@ Until at least one of these exists, reconciliation jobs are only enqueued manual
 
 ## Related files
 
-- Backend: `src/app/api/webhooks/github/route.ts`, `src/app/api/workflows/repository-update/route.ts`, `src/lib/repository-sync.ts`, `src/lib/manifest-rebuild.ts`
+- Backend: `src/app/api/webhooks/github/route.ts`, `src/app/api/workflows/repository-update/route.ts`, `src/app/api/v1/github/repos/[owner]/[repo]/enqueue/route.ts`, `src/lib/repository-sync.ts`, `src/lib/manifest-rebuild.ts`
 - Client: `src/lib/repository-update-identity.ts`, `src/lib/repository-queue-shards.ts`, `scripts/enqueue-repository-updates.ts`
 - Playbook: `PLAN.md` (E2E test playbook, Enqueuer section)

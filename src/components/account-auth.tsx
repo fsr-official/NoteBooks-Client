@@ -482,6 +482,11 @@ function AuthContent({ mode }: AccountAuthProps) {
             : <button className="auth-link-button" type="button" disabled={busy} onClick={() => void signInWithProvider("github", true)}>Link GitHub</button>}
           </div>
           <div className="auth-provider-status">
+            <span className="auth-provider-mark">A</span>
+            <span><strong>Admin</strong><small>Repository reconciliation queue</small></span>
+            <Link className="auth-link-button" href="/admin/enqueue">Enqueue updates</Link>
+          </div>
+          <div className="auth-provider-status">
             <DiscordMark />
             <span><strong>Discord</strong><small>Not linked</small></span>
             <button className="auth-link-button" type="button" disabled>Coming soon</button>

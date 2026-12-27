@@ -105,6 +105,25 @@ export interface PublicRepositoryLookup {
   root: string;
 }
 
+export interface GithubRepoWebhook {
+  id: number;
+  active: boolean;
+  events: string[];
+  url: string;
+}
+
+export interface GithubRepoWebhookStatus {
+  registered: boolean;
+  webhook: GithubRepoWebhook | null;
+  total: number;
+}
+
+export interface GithubRepoWebhookRegistration {
+  ok: true;
+  alreadyRegistered: boolean;
+  webhook: GithubRepoWebhook;
+}
+
 export type PublicTreeGroup = PublicRepositoryLookup["classOrStream"];
 export type DesmosKind = "2d" | "3d";
 export type AuthRateLimitAction =
@@ -832,6 +851,29 @@ export const apiClient = {
       accessToken,
       headers: { "Content-Type": "application/json" },
     })) as { ok: true };
+  },
+
+  async getGithubRepoWebhook(
+    owner: string,
+    repo: string,
+    accessToken: string,
+  ): Promise<GithubRepoWebhookStatus> {
+    return (await requestJson<GithubRepoWebhookStatus>(`github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/webhook?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`, {
+      accessToken,
+      cache: "no-store",
+    })) as GithubRepoWebhookStatus;
+  },
+
+  async postGithubRepoWebhook(
+    owner: string,
+    repo: string,
+    accessToken: string,
+  ): Promise<GithubRepoWebhookRegistration> {
+    return (await requestJson<GithubRepoWebhookRegistration>(`github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/webhook?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`, {
+      method: "POST",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+    })) as GithubRepoWebhookRegistration;
   },
 
   async getGithubNotes(

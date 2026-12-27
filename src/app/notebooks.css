@@ -314,6 +314,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .github-repo-meta small { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .github-repo-badge { flex: 0 0 auto; padding: 3px 7px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font: 10px var(--font-dm-mono), monospace; letter-spacing: .1em; }
 .github-repo-badge.enabled { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--accent); }
+.github-repo-reconcile, .github-repo-webhook {
+  flex: 0 0 auto;
+  min-height: 31px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: 5px;
+  color: var(--accent);
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 29px;
+  white-space: nowrap;
+}
+.github-repo-reconcile:hover, .github-repo-webhook:hover { border-color: var(--accent); }
+.github-repo-reconcile:disabled, .github-repo-webhook:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+  border-color: var(--border);
+  color: var(--muted);
+}
+.github-repo-webhook.github-repo-webhook-registered {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--accent);
+}
+.github-repo-webhook.github-repo-webhook-busy { opacity: .8; }
 .github-repo-empty { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
 .auth-link-button { display: inline-block; min-height: 31px; margin-left: auto; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 5px; color: var(--accent); background: transparent; cursor: pointer; font-size: 11px; text-decoration: none; line-height: 29px; }
 .auth-signout { margin-top: 18px; }

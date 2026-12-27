@@ -141,6 +141,49 @@ describe("static Backend API client", () => {
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer private-token");
   });
 
+  it("fetches GitHub webhook status with owner and repo as query parameters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      registered: true,
+      webhook: { id: 9, active: true, events: ["push"], url: "https://api.example.test/api/webhooks/github" },
+      total: 1,
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const status = await apiClient.getGithubRepoWebhook("fsr-official", "NoteBooks-Backend", "private-token");
+    expect(status).toEqual({
+      registered: true,
+      webhook: { id: 9, active: true, events: ["push"], url: "https://api.example.test/api/webhooks/github" },
+      total: 1,
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe("/api/v1/github/repos/fsr-official/NoteBooks-Backend/webhook");
+    expect(url.searchParams.get("owner")).toBe("fsr-official");
+    expect(url.searchParams.get("repo")).toBe("NoteBooks-Backend");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer private-token");
+    expect(url.toString()).not.toContain("private-token");
+  });
+
+  it("registers a GitHub webhook with a POST request and the access token", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ok: true,
+      alreadyRegistered: false,
+      webhook: { id: 9, active: true, events: ["push"], url: "https://api.example.test/api/webhooks/github" },
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await apiClient.postGithubRepoWebhook("fsr-official", "NoteBooks-Backend", "private-token");
+    expect(result).toEqual({
+      ok: true,
+      alreadyRegistered: false,
+      webhook: { id: 9, active: true, events: ["push"], url: "https://api.example.test/api/webhooks/github" },
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe("/api/v1/github/repos/fsr-official/NoteBooks-Backend/webhook");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer private-token");
+    expect(url.toString()).not.toContain("private-token");
+  });
+
   it("builds public media URLs against the Backend API rather than a removed Client route", () => {
     expect(publicMediaUrl({
       owner: "owner",
