@@ -331,4 +331,3 @@ If issues arise after updating `client-source.json`:
 - NoteBooks-Client repair summary: `../NoteBooks-Client/PROJECT_SUMMARY.md`
 - NoteBooks-Client architecture decisions: `../NoteBooks-Client/ARCHITECTURE_DECISIONS.md`
 - NoteBooks-Client playbook: `../NoteBooks-Client/PLAN.md`
-- Workspace plan: `../plans/INDEX.md`

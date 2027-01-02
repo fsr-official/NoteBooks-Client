@@ -1,44 +1,33 @@
 # NoteBooks-Client — plan & end-to-end playbook
 
-**Repo:** `fsr-official/NoteBooks-Client` (submodule/gitlink of the workspace root)
-**Branch:** `fix/migrate-to-backend-client`
-**HEAD:** `2c2c407 fix(client): remove server-only import blocking QStash enqueuer entrypoint`
-**Ahead of origin/main:** 12 unpushed commits (branch policy: never push unreviewed WIP)
-**Working tree:** clean except untracked `CLIENT.md`
-**Remote:** origin `git@github-fsr:fsr-official/fsr-official/NoteBooks-Client.git`
-
-## Purpose
-
-Browser reader, static export (`output: "export"`). Talks only to `NoteBooks-Backend` `/api/v1` via the vendored generated client `src/lib/api-client.ts`. No direct Supabase dependency. Desktop/mobile shell is `NoteBooks-App`, not this repo.
+**Repo:** `fsr-official/NoteBooks-Client` (standalone Git repo at `NoteBooks-Client/` in the workspace)
+**Branch:** `main` — pushed, clean of tracked modifications (only untracked `src/api/v1/openapi.json`, decision pending)
+**Purpose:** browser reader, static export (`output: "export"`). Talks only to NoteBooks-Backend `/api/v1` via `src/lib/api-client.ts`. No direct Supabase dependency. Desktop/mobile shell is `NoteBooks-App`, not this repo.
 
 ## Aligned versions matrix (recorded 2026-12-26)
 
 | Field | Value |
 |---|---|
-| package / version | `notebooks-client@0.1.0` (renamed from the stale `notebooks-framework-v2`; rename already applied) |
+| package / version | `notebooks-client@0.1.0` |
 | packageManager | `pnpm@12.18.0` |
 | node (engines) | `>=20.9.0` |
 | next / react | `16.4.6` / `^19.3.1` |
 | typescript | `^5` |
-| build | static export, `next.config.js` `output: "export"` |
+| build | static export, `next.config.ts` `output: "export"` |
 | lockfile | `pnpm-lock.yaml` |
-| generated client | `src/lib/api-client.ts` (28.4 KB) generated from the NoteBooks-Developers OpenAPI spec — verify against `NoteBooks-Developers/app/api/openapi.yaml` on each contract change |
+| generated client | `src/lib/api-client.ts` generated from the NoteBooks-Developers OpenAPI spec — which spec (tracked vs rewrite) is undecided; see workspace `TODOME.md` #4 |
 | CI sibling pins | `NoteBooks-Local@4abac6d`, `NoteBooks-Calculator@207917f3` — bump on each sibling repo move |
 
 ## State snapshot
 
-- Committed tree: CI-green.
-- Working-tree WIP (Supabase → Backend port): previously reported as a botched port with `src/lib/public-content.ts` syntactically invalid and 19 failing tests. Last recorded run (commit `869a5a3`, 2026-12-26): typecheck passes, vitest 268 passed / 2 skipped, build green. Re-verify before merging — do not trust memory.
-- WIP must not be merged until `public-content.ts` compiles and the full vitest suite passes. This WIP is **left untouched in this pass** (only planned here).
-- Client-side enqueue wiring complete: `postGithubRepoEnqueue` in `src/lib/api-client.ts` (commit `96b1b87`), "Reconcile now" button in `src/components/github-repo-picker.tsx`, admin enqueue page (`src/app/admin/enqueue/page.tsx`). Phase 4 client items complete in the working tree: webhook registration UI (`getGithubRepoWebhook`/`postGithubRepoWebhook` + register button), navigation link to `/admin/enqueue` from account settings, and client-side admin protection on `/admin/enqueue`. Full suite: typecheck clean, lint 0 errors, vitest 294 passed / 2 skipped, build green with 26 routes incl. `/admin/enqueue`.
-- Client E2E Playwright navigation smoke: last recorded PASS (all 5 pages, no unexpected console errors).
-- Full auth/reader E2E flow: **BLOCKED** on Supabase Auth captcha — `/api/v1/auth/login` returns 401 without a `captcha_token`, signup requires a Turnstile token with no dev bypass, no disposable test user exists. Infrastructure/config decision required (see `TODOME.md` item 2 at workspace root).
-- Cron: `.github/workflows/repository-reconciliation.yml` removed (Backend never implemented `/api/cron/repository-reconciliation`; it was a Framework-only leftover). Only `ci.yml` remains.
-- Untracked `CLIENT.md` in the working tree — decide whether to keep/remove; not part of this pass.
+- Committed tree: CI-green. Phase 4 client items are complete on `main`: webhook registration UI (`getGithubRepoWebhook`/`postGithubRepoWebhook` + register button in `github-repo-picker.tsx`), navigation link to `/admin/enqueue`, admin protection on `/admin/enqueue`, post-enqueue wiring (`apiClient.postGithubRepoEnqueue`).
+- The Backend webhook redesign (per-repo `github_webhook_secrets`) does not require any client changes; the client enqueue helpers now call endpoints that no longer exist — **the enqueue contract is obsolete**; the "Reconcile now" buttons / admin enqueue page are dead ends until the Backend re-adds an enqueue path (see workspace `TODOME.md` #6).
+- Full auth/reader E2E flow: **BLOCKED** on Supabase Auth captcha — `/api/v1/auth/login` returns 401 without a `captcha_token`; no disposable test user exists. Infrastructure/config decision required (workspace `TODOME.md` #2).
+- Untracked `src/api/v1/openapi.json` (contract rewrite) — owner decision (workspace `TODOME.md` #4). Do not re-copy one spec over the other until decided.
 
 ## End-to-end testing playbook
 
-Precondition: WIP port repaired (typecheck + vitest green) — do not merge until then.
+Precondition: committed tree green (`pnpm install` → `pnpm build` → `pnpm typecheck` → `pnpm test`).
 
 1. `pnpm install` → `pnpm build` (static export) → `pnpm typecheck` → `pnpm test`.
 2. With Backend running (local or staging): serve `out/`, drive with a self-contained Playwright script (< 80 lines, `channel: 'chrome'`): load home, sign in via Backend route (disposable test user), fetch `/api/v1/catalog` through `src/lib/api-client.ts`, render a note (`/reader?id=...`), assert zero console errors, screenshot — single run, assertions in the script.
@@ -55,9 +44,10 @@ Bump sequence: `next` → `react` → `typescript` → `pnpm`.
 
 ## Deferred items
 
-- Repair of `src/lib/public-content.ts` — explicitly deferred to a future execution phase; only planned here.
-- Full auth/reader E2E — blocked on Supabase captcha/test-user decision.
-- Untracked `CLIENT.md` — keep or remove, owner's call.
+- Full auth/reader E2E — blocked on Supabase captcha/test-user decision (workspace `TODOME.md` #2).
+- OpenAPI canonical vs rewrite decision (workspace `TODOME.md` #4).
+- Reader direct-to-GitHub wiring via `getPublicFileLinks(group)` (`rawUrl` + sha-verification) — follow-up, untouched.
+- Whether to keep `/admin/enqueue` UI given the obsolete enqueue contract — owner call (TODOME #6 dependent).
 
 ## Verification
 

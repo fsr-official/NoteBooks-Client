@@ -1,16 +1,19 @@
 # NoteBooks Client
 
-The v2.6 static website client, seeded from NoteBooks-Framework commit
-`09aa6d669b8da56e9e699a9bda282603971e9978`. The Framework repository remains
-the production and rollback target and is not modified by this project.
+The v2.x static website client. Built as a fully static export
+(`output: "export"`); all runtime data comes from the separately hosted
+NoteBooks-Backend API, whose origin is a public build-time configuration
+value. Do not put credentials or privileged service keys in this repository
+or its browser bundle.
 
-The Client will serve static assets and use the separately hosted
-NoteBooks-Backend API for runtime data. Its API origin is a public build-time
-configuration value; do not put credentials or privileged service keys in
-this repository or its browser bundle.
+`NoteBooks-Framework` is disabled (2027-01) and is not a rollback target —
+the Backend and this repository are the production path. (This client was
+seeded from a Framework commit, but nothing here should depend on it.)
 
-This repository is local-only during the current v2.6 work. No Git remote,
-Vercel project, production domain, or deployment is configured.
+Hosted as a static export; talks to `https://notebooks-backend.vercel.app`.
+The GitHub remote is `fsr-official/NoteBooks-Client`; `main` is production,
+so use task branches and never push unreviewed WIP.
 
-Use pnpm, matching the Framework source. See `AGENTS.md` for the required
-Next.js documentation workflow before changing Next.js behavior.
+Use pnpm, matching the rest of the workspace. See `AGENTS.md` for the
+required Next.js documentation workflow before changing Next.js behavior,
+`CLAUDE.md` for the agent guide, and `PLAN.md` for the E2E playbook.
