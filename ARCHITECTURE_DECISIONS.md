@@ -134,7 +134,7 @@ defaults:
 
 **Why:**
 - Cron POSTed to `$APP_BASE_URL/api/cron/repository-reconciliation` — **endpoint never existed in NoteBooks-Backend**
-- Only implementation was in archived **NoteBooks-Framework** (deleted)
+- Only implementation was in archived **NoteBooks-Framework** (archived at `archive/NoteBooks-Framework/` 2027-01-02)
 - QStash worker path `/api/workflows/repository-update` also absent from Backend *(outdated — see update below)*
 - Daily red CI run was pure noise; no backend to receive it
 
@@ -149,7 +149,7 @@ Vercel Workflow/cron route stays deleted). The Client's enqueue helpers
 (`src/lib/qstash.ts` → `enqueueRepositoryUpdate`, `src/lib/repository-update-queue.ts`) target this
 path but still have **no callers** — how reconciliation is triggered (GitHub webhook vs QStash
 Schedule vs admin endpoint) is an open decision; nothing enqueues jobs yet. Enrollment is tracked in
-`plans/repository-reconciliation.md` (workspace).
+workspace `TODOME.md` (webhook registration under item #1; the `last_synced_commit_sha` write-path gap under item #6 — owner decision pending).
 
 ---
 
